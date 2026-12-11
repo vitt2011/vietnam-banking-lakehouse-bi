@@ -335,8 +335,14 @@ def run_all_auxiliary_sync(target_date: Optional[str] = None) -> Dict[str, int]:
     n_idx = sync_market_indices(target_date=target_date)
     n_news = sync_daily_news_disclosures(lookback_days=3)
     n_ev = sync_corporate_events()
+    try:
+        from stock_analysis.ingestion.fetch_macro_banking_rss import run_news_hub_refresh
+        hub_stats = run_news_hub_refresh()
+    except Exception as rss_exc:
+        logger.warning("Cập nhật RSS & News Hub snapshot gặp lỗi (không ảnh hưởng DWH): %s", rss_exc)
+        hub_stats = {}
     duration = round(time.time() - t0, 2)
-    logger.info(">>> HOÀN TẤT ĐỒNG BỘ PHỤ TRỢ: %d chỉ số, %d tin tức, %d sự kiện (%.1fs)", n_idx, n_news, n_ev, duration)
+    logger.info(">>> HOÀN TẤT ĐỒNG BỘ PHỤ TRỢ: %d chỉ số, %d tin tức, %d sự kiện, hub=%s (%.1fs)", n_idx, n_news, n_ev, hub_stats, duration)
     return {"indices": n_idx, "news": n_news, "events": n_ev, "duration_seconds": duration}
 
 

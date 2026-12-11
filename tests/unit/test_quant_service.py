@@ -1,111 +1,160 @@
 """
-UNIT TESTS: Kiểm thử chuyên sâu cho Headless Quant Service (Quant Core V2)
-Bao gồm:
-  - valuation_residual_engine (OLS đa biến & Residual Z-Score)
-  - event_study_engine (Event Study CAR & FDR Benjamini-Hochberg)
-  - comovement_engine (Ma trận đồng pha Lag 0 liên ngân hàng)
+UNIT TESTS: Sprint 2-4 Quantitative Cache Loader, Rule-Pass Engine,
+Parquet-only (without psycopg2), NaN-free P6 bundles, and dxy_close 1D sync.
 """
 
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 
-from stock_analysis.quant_service.valuation_residual_engine import (
-    get_valuation_residual_data,
-    compute_valuation_residual,
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+for p in (str(PROJECT_ROOT), str(PROJECT_ROOT / "apps"), str(PROJECT_ROOT / "src")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from apps.dashboard.services.quant_loader import (
+    load_comovement,
+    load_event_study,
+    load_macro_lag,
+    load_oos_backtest,
+    load_quant_funnel,
+    load_valuation_residual,
 )
-from stock_analysis.quant_service.event_study_engine import (
-    get_audited_event_study_data,
+from apps.dashboard.services.query_service import (
+    get_bank_360_bundle,
+    get_multi_quarter_history,
+    get_p4_macro_context,
+    get_p4_price_series,
+    get_quarter_panel,
+    get_rebased_price_comparison,
+    load_dim_bank,
 )
-from stock_analysis.quant_service.comovement_engine import (
-    get_comovement_data,
+from apps.dashboard.services.rule_pass_engine import (
+    STRATEGY_PRESETS,
+    compute_gordon_sensitivity,
+    evaluate_rule_pass,
+    safe_float,
 )
 
 
-class TestQuantService(unittest.TestCase):
+class TestQuantAndRuleEngine(unittest.TestCase):
 
-    def test_valuation_residual_engine(self):
-        """Kiểm tra mô hình hồi quy phần dư định giá OLS và tính toán Z-Score."""
-        data = get_valuation_residual_data()
-        self.assertIsInstance(data, dict)
-        self.assertIn("model_metadata", data)
-        self.assertIn("ranking", data)
-        self.assertIn("empirical_spread_validation", data)
+    def test_quant_loader_and_dxy_1d_funnel_sync(self):
+        funnel, err_f = load_quant_funnel()
+        self.assertIsNone(err_f)
+        self.assertEqual(funnel["metadata"]["total_hypotheses"], 19)
 
-        meta = data["model_metadata"]
-        # R2 mô hình phải dương và có ý nghĩa
-        self.assertGreater(meta["r_squared"], 0.10)
-        self.assertGreater(meta["total_observations"], 500)
+        macro, err_m = load_macro_lag()
+        self.assertIsNone(err_m)
+        self.assertEqual(macro["metadata"]["total_tests"], 42)
+        strong = macro["metadata"].get("strongest_significant") or {}
+        if strong:
+            key_str = f"{strong['variable']}:{strong['lag']}"
+            funnel_keys = {h["detail_key"]: h for h in funnel["hypotheses"]}
+            self.assertIn(key_str, funnel_keys)
+            self.assertEqual(funnel_keys[key_str]["verdict"], "PASSED")
 
-        # Xếp hạng phải bao phủ đủ 27 ngân hàng
-        rankings = data["ranking"]
-        self.assertEqual(len(rankings), 27)
+        bt, err_b = load_oos_backtest()
+        self.assertIsNone(err_b)
+        self.assertTrue(bt["metadata"]["pdf_excluded_from_backtest"])
+        self.assertEqual(bt["metadata"]["anti_lookahead_lag_days"], 45)
 
-        # Kiểm tra tính toàn vẹn của từng bản ghi ngân hàng
-        z_scores = []
-        for r in rankings:
-            self.assertIn("ticker", r)
-            self.assertIn("pb_ratio", r)
-            self.assertIn("pred_pb", r)
-            self.assertIn("residual_zscore", r)
-            self.assertIn("valuation_regime", r)
-            self.assertIn(r["valuation_regime"], ["UNDERVALUED", "FAIR_VALUED", "OVERVALUED"])
-            z_scores.append(r["residual_zscore"])
+        com, err_c = load_comovement()
+        self.assertIsNone(err_c)
+        self.assertEqual(com["metadata"]["banks_count"], 27)
 
-        # Z-score trung bình trên tập mẫu phải xấp xỉ 0 (|mean| < 0.5)
-        mean_z = np.mean(z_scores)
-        self.assertLess(abs(mean_z), 0.5)
+        ev, err_e = load_event_study()
+        self.assertIsNone(err_e)
+        self.assertEqual(ev["car_curves"]["rel_days"][0], -10)
+        self.assertEqual(ev["car_curves"]["rel_days"][-1], 20)
 
-        # Kiểm tra xác thực spread kinh tế lượng
-        spread = data["empirical_spread_validation"]
-        self.assertEqual(spread["anchor_days"], 35)
-        self.assertAlmostEqual(spread["forward_2q_spread_pct"], 4.55, places=2)
-        self.assertAlmostEqual(spread["forward_2q_pvalue"], 0.0931, places=3)
+        val, err_v = load_valuation_residual()
+        self.assertIsNone(err_v)
+        self.assertEqual(len(val["latest_ranking"]), 27)
 
-    def test_event_study_engine(self):
-        """Kiểm tra mô hình nghiên cứu sự kiện cổ tức và kiểm định đa giả thuyết FDR."""
-        data = get_audited_event_study_data()
-        self.assertIsInstance(data, dict)
-        self.assertIn("metadata", data)
-        self.assertIn("windows_summary", data)
+    def test_query_service_parquet_only_without_psycopg2(self):
+        code = (
+            "import sys; sys.modules['psycopg2'] = None; sys.modules['psycopg2.extensions'] = None; "
+            "import apps.dashboard.services.query_service as qs; "
+            "assert qs.is_snapshot_mode() is True; "
+            "assert len(qs.load_dim_bank()) == 27; "
+            "assert len(qs.get_quarter_panel('2026Q3')) == 27; "
+            "print('PARQUET_NO_PSYCOPG2_OK')"
+        )
+        env = os.environ.copy()
+        env["PYTHONPATH"] = os.pathsep.join([str(PROJECT_ROOT / "src"), str(PROJECT_ROOT), str(PROJECT_ROOT / "apps")])
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=15)
+        self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+        self.assertIn("PARQUET_NO_PSYCOPG2_OK", proc.stdout)
 
-        windows = data["windows_summary"]
-        self.assertGreater(len(windows), 5)
+    def test_rule_pass_null_and_historical_safety(self):
+        panel_26 = get_quarter_panel("2026Q3", mode="parquet")
+        scored_26, meta_26 = evaluate_rule_pass(panel_26, STRATEGY_PRESETS["value_safe"], fiscal_year=2026)
+        self.assertEqual(len(scored_26), 27)
+        self.assertEqual(meta_26["max_rules"], 8)
+        self.assertTrue(meta_26["pdf_available"])
 
-        # Tìm cửa sổ DDINS CAR[-5, +5]
-        ddins_55 = None
-        for w in windows:
-            if w.get("event_type") == "stock_dividend_announcement" and w.get("window") == "CAR[-5, +5]":
-                ddins_55 = w
-                break
+        nab = scored_26[scored_26["ticker"] == "NAB"].iloc[0]
+        self.assertTrue(bool(nab["rule_r8"]))
 
-        self.assertIsNotNone(ddins_55, "Không tìm thấy cửa sổ CAR[-5, +5] của Cổ tức cổ phiếu.")
-        # Khóa số liệu chuẩn: CAR = 1.0579% (làm tròn +1.06%)
-        self.assertAlmostEqual(ddins_55["mean_car_pct"], 1.0579, places=2)
-        self.assertEqual(ddins_55["n_events"], 176)
-        self.assertAlmostEqual(ddins_55["p_value_raw"], 0.0287, places=3)
-        self.assertAlmostEqual(ddins_55["p_value_fdr_bh"], 0.1148, places=3)
-        # Bắt buộc kết luận: Không đạt ý nghĩa thống kê 5% sau FDR
-        self.assertFalse(ddins_55["stat_sig_5pct_fdr"])
+        ocb = scored_26[scored_26["ticker"] == "OCB"].iloc[0]
+        self.assertEqual(ocb["dq_display"], "VERIFIED_H1_FALLBACK")
+        self.assertTrue(bool(ocb["rule_r8"]))
 
-    def test_comovement_engine(self):
-        """Kiểm tra ma trận tương quan đồng thời liên ngân hàng."""
-        data = get_comovement_data(days=250)
-        self.assertIsInstance(data, dict)
-        self.assertIn("metadata", data)
-        self.assertIn("correlation_matrix", data)
+        panel_24 = get_quarter_panel("2024Q4", mode="parquet")
+        scored_24, meta_24 = evaluate_rule_pass(panel_24, STRATEGY_PRESETS["value_safe"], fiscal_year=2024)
+        self.assertEqual(meta_24["max_rules"], 7)
+        self.assertFalse(meta_24["pdf_available"])
+        self.assertIn("2026", meta_24["historical_note"])
 
-        meta = data["metadata"]
-        corr = data["correlation_matrix"]
+    def test_gordon_na_and_nan_safety(self):
+        res_na = compute_gordon_sensitivity(roe_pct=4.0, actual_pb=1.5, ke_center=14.0, g_center=6.0)
+        self.assertIsNone(res_na["fair_pb"])
+        self.assertIsNotNone(res_na["na_reason"])
 
-        # Đường chéo chính của ma trận tương quan phải bằng 1.0
-        for ticker in meta["bank_tickers"]:
-            if ticker in corr and ticker in corr[ticker]:
-                self.assertAlmostEqual(corr[ticker][ticker], 1.0, places=3)
+        res_nan1 = compute_gordon_sensitivity(np.nan, 1.2)
+        self.assertIsNone(res_nan1["fair_pb"])
+        self.assertEqual(res_nan1["text_matrix"][0][0], "N/A")
 
-        # Tương quan đồng pha bình quân phải dương và hợp lý (0.15 - 0.60)
-        avg_corr = meta["average_interbank_correlation"]
-        self.assertGreaterEqual(avg_corr, 0.15)
-        self.assertLessEqual(avg_corr, 0.60)
+        res_nan2 = compute_gordon_sensitivity(18.0, np.nan)
+        self.assertIsNone(res_nan2["fair_pb"])
+        self.assertIsNone(res_nan2["margin_of_safety_pct"])
+
+        res_ok = compute_gordon_sensitivity(roe_pct=20.0, actual_pb=1.5, ke_center=14.0, g_center=6.0)
+        self.assertAlmostEqual(res_ok["fair_pb"], 1.75, places=2)
+
+    def test_all_27_p6_bundles_nan_free_and_p4_queries(self):
+        dim = load_dim_bank("parquet")
+        for tk in dim["ticker"].tolist():
+            b = get_bank_360_bundle(tk, "2026Q3", "parquet")
+            wf = b["waterfall"]
+            self.assertTrue(wf)
+            for val in wf.values():
+                self.assertFalse(pd.isna(val), f"{tk} waterfall contains NaN: {wf}")
+            car_pdf = safe_float(b["pdf"].get("car_consolidated_pct"))
+            car_str = f"{car_pdf:.2f}%" if car_pdf is not None else "Chưa tách trong Q3/6T"
+            self.assertNotIn("nan%", car_str.lower())
+
+        px_df, px_stats = get_rebased_price_comparison(("VCB", "TCB", "MBB"), "1Y", "parquet")
+        self.assertFalse(px_df.empty)
+        self.assertIn("VNINDEX", px_stats)
+
+        b_df, m_df = get_multi_quarter_history(("VCB", "MBB"), "parquet")
+        self.assertFalse(b_df.empty)
+        self.assertFalse(m_df.empty)
+
+        for tf in ("D", "W", "M"):
+            p4_px = get_p4_price_series("TCB", tf, "1Y", "parquet")
+            self.assertFalse(p4_px.empty)
+        p4_mac = get_p4_macro_context("TCB", "1Y", "parquet")
+        self.assertFalse(p4_mac.empty)
 
 
 if __name__ == "__main__":

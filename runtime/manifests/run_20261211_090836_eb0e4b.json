@@ -1,0 +1,21 @@
+{
+  "run_id": "run_20261211_090836_eb0e4b",
+  "job_name": "daily_market_pipeline",
+  "trigger_type": "MANUAL",
+  "source_dataset": "Vietcap_VCI_API",
+  "target_datasets": [
+    "DataLake/01_bronze/market_trading",
+    "DataLake/02_silver/stock_ohlcv",
+    "DataLake/03_gold/technical_indicators",
+    "PostgreSQL:mart_technical.fact_daily_market_ohlcv"
+  ],
+  "records_ingested": 0,
+  "records_validated": 1000,
+  "records_published": 71806,
+  "validation_status": "PASSED",
+  "status": "SUCCESS",
+  "duration_seconds": 17.19,
+  "started_at": "2026-12-11T09:08:36.734293+00:00",
+  "finished_at": "2026-12-11T09:08:53.919496+00:00",
+  "error_message": null
+}

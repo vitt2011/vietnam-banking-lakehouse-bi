@@ -26,22 +26,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from stock_analysis.common.db import get_db_connection
 from stock_analysis.common.paths import DATA_LAKE_DIR, LOGS_DIR
 from stock_analysis.governance.lineage_tracker import PipelineRunContext, update_dataset_state
 
 logger = logging.getLogger("ServingPublisher")
 
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "Stock_Warehouse")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASS = os.getenv("DB_PASS", "")
-
 
 def get_connection():
-    return psycopg2.connect(
-        host=DB_HOST, port=DB_PORT, dbname=DB_NAME, user=DB_USER, password=DB_PASS
-    )
+    return get_db_connection()
 
 
 def publish_stock_ohlcv(specific_date_sk: Optional[int] = None) -> int:

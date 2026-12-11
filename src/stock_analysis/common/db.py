@@ -18,7 +18,10 @@ import yaml
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+LEGACY_ENV_PATH = PROJECT_ROOT.parent / "Stock_Analysis" / ".env"
+if LEGACY_ENV_PATH.exists():
+    load_dotenv(LEGACY_ENV_PATH, override=False)
 
 SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.yaml"
 

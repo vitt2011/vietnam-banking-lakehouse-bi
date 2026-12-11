@@ -28,26 +28,40 @@ import statsmodels.api as sm
 from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT_DIR = REPO_ROOT / "data_snapshot"
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from stock_analysis.common.paths import (
+    DATA_LAKE_DIR,
+    DATA_SNAPSHOT_DIR,
+    GOLD_PDF_DIR,
+    QUANT_CACHE_DIR,
+    get_db_connection,
+)
+from stock_analysis.ingestion.fetch_global_macro import (
+    clean_usdvnd_series,
+    fetch_all_global_macro,
+    sync_clean_usdvnd_to_postgres,
+    upsert_global_macro_to_postgres,
+)
+from stock_analysis.transformation.silver_to_gold.build_periodic_market import (
+    build_periodic_and_momentum,
+    sync_periodic_market_to_postgres,
+)
+from stock_analysis.transformation.silver_to_gold.compute_camels_percentiles import (
+    enrich_ratios_with_camels_and_ols,
+    sync_camels_ols_to_postgres,
+)
+
+SNAPSHOT_DIR = DATA_SNAPSHOT_DIR
 SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-QUANT_CACHE_DIR = REPO_ROOT / "runtime" / "quant_cache"
 QUANT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
-ORIG_ROOT = Path(r"D:\Do_an_II\Stock_Analysis")
-ORIG_LAKE = Path(r"D:\Do_an_II\DataLake")
-load_dotenv(ORIG_ROOT / ".env")
-
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "Stock_Warehouse")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASS = os.getenv("DB_PASS", "")
+ORIG_LAKE = DATA_LAKE_DIR
 
 
 def get_conn():
-    return psycopg2.connect(
-        host=DB_HOST, port=DB_PORT, dbname=DB_NAME, user=DB_USER, password=DB_PASS
-    )
+    return get_db_connection()
 
 
 def fdr_bh(pvals: np.ndarray) -> np.ndarray:
@@ -157,13 +171,18 @@ def main():
     abb_last = df_ohlcv[df_ohlcv["ticker"] == "ABB"].iloc[-1]
     print(f"    Verified latest OHLCV: VCB={vcb_last['close_price']:.0f} ({vcb_last['trading_date']}), ABB={abb_last['close_price']:.0f}")
 
-    print("[3/7] Exporting macro_daily (with forward-filled SBV rate & USDVND)...")
+    print("[3/7] Exporting extended macro_daily (Domestic VN + Global DXY/US10Y/Brent/Gold)...")
+    sync_clean_usdvnd_to_postgres(conn)
     df_macro_raw = pd.read_sql(
         """
         SELECT d.full_date as trading_date, m.indicator_code, m.value::float8
         FROM mart_technical.fact_macro_indicators m
         JOIN master_data.dim_date d ON m.date_sk = d.date_sk
-        WHERE m.indicator_code IN ('INDEX_VNINDEX_CLOSE', 'SBV_REFINANCING_RATE', 'USDVND_RATE', 'INDEX_VNFIN_CLOSE', 'INDEX_VN30_CLOSE')
+        WHERE m.indicator_code IN (
+            'INDEX_VNINDEX_CLOSE', 'SBV_REFINANCING_RATE', 'USDVND_RATE',
+            'INDEX_VNFIN_CLOSE', 'INDEX_VN30_CLOSE', 'INDEX_VNFINLEAD_CLOSE',
+            'INDEX_VNREAL_CLOSE', 'INDEX_VNCONS_CLOSE', 'INDEX_VNIND_CLOSE'
+        )
         ORDER BY d.full_date ASC
         """,
         conn,
@@ -179,13 +198,36 @@ def main():
             "USDVND_RATE": "usdvnd_rate",
             "INDEX_VNFIN_CLOSE": "vnfin_close",
             "INDEX_VN30_CLOSE": "vn30_close",
+            "INDEX_VNFINLEAD_CLOSE": "vnfinlead_close",
+            "INDEX_VNREAL_CLOSE": "vnreal_close",
+            "INDEX_VNCONS_CLOSE": "vncons_close",
+            "INDEX_VNIND_CLOSE": "vnind_close",
         }
     )
-    for col in ["sbv_refinancing_rate", "usdvnd_rate", "vnfin_close", "vn30_close"]:
+    for col in [
+        "sbv_refinancing_rate", "usdvnd_rate", "vnfin_close", "vn30_close",
+        "vnfinlead_close", "vnreal_close", "vncons_close", "vnind_close",
+    ]:
         if col in piv_macro.columns:
             piv_macro[col] = piv_macro[col].ffill()
+    if "usdvnd_rate" in piv_macro.columns:
+        piv_macro["usdvnd_rate"] = clean_usdvnd_series(piv_macro["usdvnd_rate"])
     piv_macro = piv_macro.dropna(subset=["vnindex_close"]).reset_index()
+
+    # Fetch & merge global macro (DXY, US10Y, Brent, Gold) aligned to VN trading dates (limit=5 avoids look-ahead)
+    df_global = fetch_all_global_macro(use_cache_on_error=True)
+    upsert_global_macro_to_postgres(conn, df_global)
+    piv_macro = piv_macro.merge(df_global, on="trading_date", how="left").sort_values("trading_date")
+    for gcol in ["dxy_close", "us10y_yield", "brent_close", "gold_close"]:
+        if gcol in piv_macro.columns:
+            piv_macro[gcol] = piv_macro[gcol].ffill(limit=5)
     piv_macro.to_parquet(SNAPSHOT_DIR / "macro_daily.parquet", index=False)
+
+    print("[3b/7] Building Weekly/Monthly periodic market summary & 27-bank momentum...")
+    df_periodic, df_momentum = build_periodic_and_momentum(df_ohlcv, piv_macro, dim_bank)
+    df_periodic.to_parquet(SNAPSHOT_DIR / "periodic_market_summary.parquet", index=False)
+    df_momentum.to_parquet(SNAPSHOT_DIR / "bank_momentum_snapshot.parquet", index=False)
+    sync_periodic_market_to_postgres(conn, df_periodic)
 
     print("[4/7] Exporting CLEANED financials_quarterly & ratios_quarterly...")
     df_fs = pd.read_sql(
@@ -271,15 +313,20 @@ def main():
     )
     df_ratios = df_ratios.drop(columns=["provision_expense", "loans_to_customers"])
 
-    # Handle CAR=0 missingness in Q1/Q3/Q4: treat <=0 as NaN, carry-forward latest reported semi-annual CAR
-    df_ratios = df_ratios.sort_values(["ticker", "fiscal_year", "fiscal_quarter"]).reset_index(drop=True)
-    car_raw = df_ratios["capital_adequacy_ratio"].where(df_ratios["capital_adequacy_ratio"] > 0.01, np.nan)
-    df_ratios["is_car_carried_forward"] = car_raw.isna() & car_raw.groupby(df_ratios["ticker"]).ffill().notna()
-    df_ratios["capital_adequacy_ratio"] = car_raw.groupby(df_ratios["ticker"]).ffill().fillna(0.0)
+    # Clean CAR (keep missing as NaN, zero rows == 0.0), enrich 2026Q3 CAR from PDF, precompute CAMELS & OLS
+    pdf_path = SNAPSHOT_DIR / "pdf_financial_notes.parquet"
+    if not pdf_path.exists() and (GOLD_PDF_DIR / "pdf_financial_notes.parquet").exists():
+        df_pdf_notes = pd.read_parquet(GOLD_PDF_DIR / "pdf_financial_notes.parquet")
+        df_pdf_notes.to_parquet(pdf_path, index=False)
+    else:
+        df_pdf_notes = pd.read_parquet(pdf_path) if pdf_path.exists() else None
 
+    df_ratios = enrich_ratios_with_camels_and_ols(df_ratios, df_fs, df_pdf=df_pdf_notes)
     df_ratios.to_parquet(SNAPSHOT_DIR / "ratios_quarterly.parquet", index=False)
+    sync_camels_ols_to_postgres(conn, df_ratios)
+
     vcb_q = df_ratios[(df_ratios["ticker"] == "VCB") & (df_ratios["fiscal_year"] == 2026) & (df_ratios["fiscal_quarter"] == 3)].iloc[0]
-    print(f"    Verified VCB 2026Q3 ratios: CIR={vcb_q['cost_to_income_ratio']:.3f}, LLR={vcb_q['loan_loss_reserve_to_npls']:.3f}, CreditCost={vcb_q['credit_cost_ratio']:.4f}, CAR={vcb_q['capital_adequacy_ratio']:.4f}")
+    print(f"    Verified VCB 2026Q3 ratios: CIR={vcb_q['cost_to_income_ratio']:.3f}, LLR={vcb_q['loan_loss_reserve_to_npls']:.3f}, CAMELS={vcb_q['camels_composite']:.1f}, OLS_Diff={vcb_q['ols_residual_pct']:+.2f}%")
 
     print("[5/7] Exporting governance tables & corporate events...")
     pd.read_sql("SELECT ticker, shareholder_name, quantity::float8, ownership_pct::float8, update_date FROM mart_governance.fact_bank_shareholders", conn).to_parquet(SNAPSHOT_DIR / "shareholders.parquet", index=False)
@@ -312,6 +359,14 @@ def main():
     )
     df_news.to_parquet(SNAPSHOT_DIR / "disclosures_feed.parquet", index=False)
 
+    print("[6b/7] Refreshing live Macro/Banking RSS & enriched News Hub snapshot...")
+    try:
+        from stock_analysis.ingestion.fetch_macro_banking_rss import run_news_hub_refresh
+        hub_res = run_news_hub_refresh()
+        print(f"    News Hub refreshed: {hub_res}")
+    except Exception as hub_exc:
+        print(f"    [WARN] News Hub refresh skipped: {hub_exc}")
+
     # Save exact full-warehouse totals for platform KPI cards
     totals = pd.read_sql(
         """
@@ -336,34 +391,8 @@ def main():
     with open(SNAPSHOT_DIR / "platform_kpis.json", "w", encoding="utf-8") as f:
         json.dump(meta_kpis, f, ensure_ascii=False, indent=2)
 
-    print("[7/7] Recomputing Quant Caches on UNSCRAMBLED & CLEANED dataset...")
-    # A. Comovement matrix on unscrambled OHLCV
-    max_dt = df_ohlcv["trading_date"].max()
-    min_dt = pd.Timestamp(max_dt) - pd.Timedelta(days=365)
-    sub_px = df_ohlcv[pd.to_datetime(df_ohlcv["trading_date"]) >= min_dt].copy()
-    piv_ret = sub_px.pivot(index="trading_date", columns="ticker", values="return_daily_pct").dropna(how="all")
-    core_banks = [b for b in ["VCB", "BID", "CTG", "TCB", "MBB", "ACB", "VPB", "HDB", "STB", "VIB", "TPB", "SHB", "LPB"] if b in piv_ret.columns]
-    corr_mat = piv_ret[core_banks].corr().round(4)
-    pairs = []
-    for i in range(len(core_banks)):
-        for j in range(i + 1, len(core_banks)):
-            pairs.append({"pair": f"{core_banks[i]}-{core_banks[j]}", "corr": float(corr_mat.loc[core_banks[i], core_banks[j]])})
-    pairs.sort(key=lambda x: abs(x["corr"]), reverse=True)
-    comovement_payload = {
-        "metadata": {
-            "lookback_days": 250,
-            "banks_count": len(core_banks),
-            "avg_sector_corr": round(float(np.mean([p["corr"] for p in pairs])), 4) if pairs else 0.0,
-            "generated_at": datetime.now().isoformat(),
-            "methodology_disclaimer": "Lag 0 contemporaneous return correlation on unscrambled OHLCV. Granger lead-lag tests are rejected after 15 bps transaction costs.",
-        },
-        "matrix": corr_mat.to_dict(),
-        "top_correlated_pairs": pairs[:8],
-    }
-    with open(QUANT_CACHE_DIR / "comovement_latest.json", "w", encoding="utf-8") as f:
-        json.dump(comovement_payload, f, ensure_ascii=False, indent=2)
-
-    # B. Valuation Residual OLS on cleaned ratios (positive CIR, valid PB)
+    print("[7/7] Recomputing Quant Caches (Valuation OLS + 27-Bank Comovement + Event Study [-10,+20] + Macro Lag + 35Q OOS Backtest + FDR Funnel)...")
+    # A. Valuation Residual OLS on cleaned ratios (positive CIR, valid PB)
     reg_df = df_ratios[
         (df_ratios["pb_ratio"] > 0.2) & (df_ratios["pb_ratio"] < 5.0)
         & (df_ratios["roe"].between(-0.5, 0.5))
@@ -412,92 +441,11 @@ def main():
         "latest_ranking": ranking_list,
     }
     with open(QUANT_CACHE_DIR / "valuation_residual_latest.json", "w", encoding="utf-8") as f:
-        json.dump(val_payload, f, ensure_ascii=False, indent=2)
+        json.dump(val_payload, f, ensure_ascii=False, indent=2, allow_nan=False)
 
-    # C. Event Study on UNSCRAMBLED OHLCV + corporate_events (Cash vs Stock Dividend)
-    df_ev = pd.read_parquet(SNAPSHOT_DIR / "corporate_events.parquet")
-    df_ev["exright_date"] = pd.to_datetime(df_ev["exright_date"]).dt.date
-    df_ev = df_ev.dropna(subset=["exright_date"]).copy()
-    df_ev["ev_cat"] = np.where(df_ev["value_per_share"].fillna(0) > 0, "CASH", np.where(df_ev["exercise_ratio"].fillna(0) > 0, "STOCK", "OTHER"))
-    df_ev = df_ev[df_ev["ev_cat"].isin(["CASH", "STOCK"])].copy()
-
-    # Market return from VNINDEX
-    df_mkt = pd.read_parquet(SNAPSHOT_DIR / "macro_daily.parquet")[["trading_date", "vnindex_close"]].sort_values("trading_date")
-    df_mkt["mkt_ret"] = df_mkt["vnindex_close"].pct_change()
-    px_merged = df_ohlcv[["ticker", "trading_date", "return_daily_pct"]].merge(df_mkt[["trading_date", "mkt_ret"]], on="trading_date", how="inner").dropna()
-
-    windows_def = [(-5, -1), (0, 5), (-5, 5), (-10, 10)]
-    summary_rows = []
-    car_curves = {"rel_days": list(range(-5, 6)), "CASH": [0.0]*11, "STOCK": [0.0]*11}
-    pvals_all = []
-    temp_rows = []
-
-    for cat in ["CASH", "STOCK"]:
-        sub_ev = df_ev[df_ev["ev_cat"] == cat]
-        daily_ar_matrix = []
-        win_cars = {w: [] for w in windows_def}
-        for _, ev in sub_ev.iterrows():
-            tk = ev["ticker"]
-            ed = ev["exright_date"]
-            s_tk = px_merged[px_merged["ticker"] == tk].sort_values("trading_date").reset_index(drop=True)
-            if s_tk.empty:
-                continue
-            idx_list = s_tk.index[s_tk["trading_date"] >= ed]
-            if len(idx_list) == 0:
-                continue
-            t0 = idx_list[0]
-            if t0 < 130 or t0 + 11 >= len(s_tk):
-                continue
-            est = s_tk.iloc[t0 - 130 : t0 - 10]
-            if len(est) < 60:
-                continue
-            cov_m = np.cov(est["return_daily_pct"], est["mkt_ret"])
-            beta = cov_m[0, 1] / cov_m[1, 1] if cov_m[1, 1] > 0 else 1.0
-            alpha = est["return_daily_pct"].mean() - beta * est["mkt_ret"].mean()
-            ev_slice = s_tk.iloc[t0 - 10 : t0 + 11].copy()
-            ev_slice["ar"] = ev_slice["return_daily_pct"] - (alpha + beta * ev_slice["mkt_ret"])
-            ev_slice["rel_t"] = range(-10, 11)
-            for w in windows_def:
-                sub_w = ev_slice[(ev_slice["rel_t"] >= w[0]) & (ev_slice["rel_t"] <= w[1])]
-                win_cars[w].append(float(sub_w["ar"].sum()))
-            sub_11 = ev_slice[(ev_slice["rel_t"] >= -5) & (ev_slice["rel_t"] <= 5)]
-            if len(sub_11) == 11:
-                daily_ar_matrix.append(sub_11["ar"].cumsum().values * 100.0)
-        if daily_ar_matrix:
-            car_curves[cat] = [round(float(x), 3) for x in np.mean(daily_ar_matrix, axis=0)]
-        from scipy import stats
-        for w in windows_def:
-            arr = np.array(win_cars[w])
-            n_ev = len(arr)
-            mean_pct = float(np.mean(arr) * 100) if n_ev else 0.0
-            t_stat, p_raw = stats.ttest_1samp(arr, 0.0) if n_ev > 2 else (0.0, 1.0)
-            pvals_all.append(float(p_raw))
-            temp_rows.append({
-                "event_type": "Cổ tức Tiền mặt" if cat == "CASH" else "Cổ tức Cổ phiếu",
-                "event_code": cat,
-                "window": f"[{w[0]:+d}, {w[1]:+d}]",
-                "n_events": int(n_ev),
-                "mean_car_pct": round(mean_pct, 4),
-                "t_stat": round(float(t_stat), 3),
-                "p_value_raw": round(float(p_raw), 4),
-            })
-    fdr_adj = fdr_bh(np.array(pvals_all))
-    for i, row in enumerate(temp_rows):
-        row["p_value_fdr_bh"] = round(float(fdr_adj[i]), 4)
-        row["significant_fdr_5pct"] = bool(fdr_adj[i] < 0.05)
-        summary_rows.append(row)
-
-    ev_payload = {
-        "metadata": {
-            "total_events_analyzed": int(sum(r["n_events"] for r in summary_rows if r["window"] == "[-5, +5]")),
-            "methodology": "Market Model OLS ([-130, -10]) + Benjamini-Hochberg FDR on Unscrambled OHLCV",
-            "generated_at": datetime.now().isoformat(),
-        },
-        "windows_summary": summary_rows,
-        "car_curves": car_curves,
-    }
-    with open(QUANT_CACHE_DIR / "event_study_latest.json", "w", encoding="utf-8") as f:
-        json.dump(ev_payload, f, ensure_ascii=False, indent=2)
+    # B. Run unified Sprint 1+ Quantitative Proof engines (Macro Lag, 35Q OOS Backtest, 27-Bank Comovement, [-10,+20] Event Study, FDR Funnel)
+    from stock_analysis.quant_service.quant_funnel_builder import run_all_funnel_and_caches
+    run_all_funnel_and_caches()
 
     conn.close()
     total_mb = sum(p.stat().st_size for p in SNAPSHOT_DIR.glob("*")) / (1024 * 1024)

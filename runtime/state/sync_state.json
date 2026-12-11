@@ -1,0 +1,15 @@
+{
+  "last_midday_date": "2026-12-11",
+  "last_midday_at": "2026-12-11T12:00:06",
+  "last_news_rss_at": "2026-12-11T16:08:36",
+  "last_news_counts": {
+    "macro_rss": 3096,
+    "hub_articles": 19381
+  },
+  "last_eod_date": "2026-12-11",
+  "last_eod_at": "2026-12-11T16:08:36",
+  "last_catchup_check_at": "2026-11-29T23:00:02",
+  "last_catchup_status": "UP_TO_DATE",
+  "last_eod_pipeline_ok": true,
+  "last_eod_snapshot_ok": true
+}

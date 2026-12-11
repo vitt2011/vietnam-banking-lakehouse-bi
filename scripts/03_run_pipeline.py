@@ -58,21 +58,65 @@ def run_status():
 
 def main():
     parser = argparse.ArgumentParser(description="Trạm điều phối Master Pipeline chuẩn Lakehouse")
-    parser.add_argument("--mode", type=str, choices=["daily", "quarterly", "auxiliary", "notes", "publish", "all", "status"], default="status", help="Chế độ chạy")
+    parser.add_argument(
+        "--mode",
+        type=str,
+        choices=[
+            "daily",
+            "midday",
+            "eod",
+            "catchup",
+            "news",
+            "news-backfill",
+            "quarterly",
+            "auxiliary",
+            "notes",
+            "publish",
+            "all",
+            "status",
+        ],
+        default="status",
+        help="Chế độ chạy",
+    )
     parser.add_argument("--force", action="store_true", help="Bắt buộc chạy (bỏ qua kiểm tra ngày nghỉ)")
+    parser.add_argument("--skip-api", action="store_true", help="Bỏ qua gọi API giá và tái xử lý từ Bronze")
     parser.add_argument("--crawl", action="store_true", help="Cào lại từ nguồn ngoài API")
+    parser.add_argument("--days", type=int, default=90, help="Số ngày lịch sử cần backfill tin tức")
     args = parser.parse_args()
 
     if args.mode == "daily":
-        run_daily(force=args.force)
+        run_daily(force=args.force, skip_api=args.skip_api)
+    elif args.mode == "midday":
+        from stock_analysis.pipeline.session_sync_manager import run_midday_session_sync
+        logger.info(">>> ĐỒNG BỘ GIÁ TẠM TÍNH PHIÊN SÁNG (MIDDAY PROVISIONAL) <<<")
+        run_midday_session_sync(force=args.force)
+    elif args.mode == "eod":
+        from stock_analysis.pipeline.session_sync_manager import run_eod_session_sync
+        logger.info(">>> ĐỒNG BỘ GIÁ CHÍNH THỨC CHỐT PHIÊN ATC (EOD FINAL) <<<")
+        run_eod_session_sync(force=args.force, skip_api=args.skip_api)
+    elif args.mode == "catchup":
+        from stock_analysis.pipeline.session_sync_manager import run_night_catchup_sync
+        logger.info(">>> KIỂM TRA & CHẠY BÙ ĐỒNG BỘ CUỐI NGÀY (NIGHT CATCH-UP) <<<")
+        run_night_catchup_sync(force=args.force)
+    elif args.mode == "news":
+        from stock_analysis.pipeline.session_sync_manager import run_news_hourly_sync
+        logger.info(">>> ĐỒNG BỘ TIN TỨC RSS & HUB ĐỊNH KỲ <<<")
+        run_news_hourly_sync(force=args.force)
+    elif args.mode == "news-backfill":
+        from stock_analysis.ingestion.backfill_news_archive import backfill_news_archive
+        logger.info(">>> CÀO BÙ LỊCH SỬ TIN TỨC ĐA NGUỒN (%d NGÀY) <<<", args.days)
+        df = backfill_news_archive(days=args.days, save_snapshot=True)
+        logger.info("Hoàn tất backfill %d bài viết tin tức.", len(df))
     elif args.mode == "auxiliary":
         from stock_analysis.pipeline.daily_auxiliary_sync import run_all_auxiliary_sync
         logger.info(">>> THỰC THI ĐỒNG BỘ CHỈ SỐ THỊ TRƯỜNG, TIN TỨC NLP & SỰ KIỆN DOANH NGHIỆP <<<")
         run_all_auxiliary_sync()
     elif args.mode == "notes":
-        from stock_analysis.pipeline.unstructured_notes_etl import run_batch_notes_etl
-        logger.info(">>> THỰC THI ĐƯỜNG ỐNG TRÍCH XUẤT THUYẾT MINH BCTC PHI CẤU TRÚC (UNSTRUCTURED NOTES ETL) <<<")
-        run_batch_notes_etl(max_banks=10)
+        from stock_analysis.governance.validate_pdf_notes import validate_silver_records
+        from stock_analysis.transformation.silver_to_gold.build_gold_pdf_notes import build_gold
+        logger.info(">>> THỰC THI ĐƯỜNG ỐNG THẨM ĐỊNH & NẠP GOLD THUYẾT MINH BCTC PDF <<<")
+        validate_silver_records()
+        build_gold(load_db=True)
     elif args.mode == "quarterly":
         if args.crawl:
             logger.info(">>> THỰC THI ĐỒNG BỘ BCTC QUÝ TOÀN DIỆN (QUÉT 27 NGÂN HÀNG) <<<")

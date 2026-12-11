@@ -33,7 +33,7 @@ from stock_analysis.common.hashing import compute_file_checksum
 
 def init_metadata_schema():
     """Khởi tạo DDL cho schema metadata nếu chưa có."""
-    sql_file = PROJECT_ROOT / "sql" / "02_metadata_schema.sql"
+    sql_file = PROJECT_ROOT / "sql" / "migrations" / "004_create_ops_and_metadata.sql"
     if not sql_file.exists():
         raise FileNotFoundError(f"Không tìm thấy file DDL: {sql_file}")
     

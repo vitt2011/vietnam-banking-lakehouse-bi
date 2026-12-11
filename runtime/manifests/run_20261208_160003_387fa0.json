@@ -1,0 +1,21 @@
+{
+  "run_id": "run_20261208_160003_387fa0",
+  "job_name": "daily_market_pipeline",
+  "trigger_type": "MANUAL",
+  "source_dataset": "Vietcap_VCI_API",
+  "target_datasets": [
+    "DataLake/01_bronze/market_trading",
+    "DataLake/02_silver/stock_ohlcv",
+    "DataLake/03_gold/technical_indicators",
+    "PostgreSQL:mart_technical.fact_daily_market_ohlcv"
+  ],
+  "records_ingested": 108,
+  "records_validated": 1000,
+  "records_published": 0,
+  "validation_status": "PASSED",
+  "status": "FAILED",
+  "duration_seconds": 118.45,
+  "started_at": "2026-12-08T16:00:03.335877+00:00",
+  "finished_at": "2026-12-08T16:02:01.789901+00:00",
+  "error_message": "connection to server at \"localhost\" (::1), port 5432 failed: fe_sendauth: no password supplied\n"
+}

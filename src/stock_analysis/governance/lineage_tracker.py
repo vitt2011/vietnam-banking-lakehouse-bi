@@ -19,16 +19,10 @@ import psycopg2
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
+from stock_analysis.common.db import get_db_connection
 from stock_analysis.common.paths import DATA_LAKE_DIR, LOGS_DIR, MANIFESTS_DIR
 
 logger = logging.getLogger("LineageTracker")
-
-# DB credentials
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "Stock_Warehouse")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASS = os.getenv("DB_PASS", "")
 
 
 class PipelineRunContext:
@@ -92,9 +86,7 @@ class PipelineRunContext:
 
     def _record_to_postgres(self):
         try:
-            conn = psycopg2.connect(
-                dbname=DB_NAME, user=DB_USER, password=DB_PASS, host=DB_HOST, port=DB_PORT
-            )
+            conn = get_db_connection()
             conn.autocommit = True
             cur = conn.cursor()
             
@@ -130,9 +122,7 @@ class PipelineRunContext:
 
 def update_dataset_state(dataset_name: str, target_table: str, run_id: str, record_count: int, snapshot_date: Optional[str] = None):
     try:
-        conn = psycopg2.connect(
-            dbname=DB_NAME, user=DB_USER, password=DB_PASS, host=DB_HOST, port=DB_PORT
-        )
+        conn = get_db_connection()
         conn.autocommit = True
         cur = conn.cursor()
         
