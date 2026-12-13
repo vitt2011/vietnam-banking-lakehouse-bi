@@ -1,0 +1,250 @@
+version: 2.1-PRODUCTION
+domain: VIETNAM_BANKING_BI_ANALYTICS
+metrics:
+  ROE:
+    name: Return on Average Equity (ROAE TTM)
+    short_label: ROE (TTM)
+    description: Tỷ suất sinh lời trên vốn chủ sở hữu bình quân 4 quý trượt (TTM). Đo lường 1 đồng vốn cổ đông tạo ra bao nhiêu đồng lợi nhuận sau thuế.
+    formula: SUM(NPAT_4Q) / AVERAGE(Owners_Equity_4Q)
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.roe
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 0.15'
+    caveat: ROE cao có thể nhờ đòn bẩy lớn (VCSH/TTS mỏng) hoặc hoàn nhập dự phòng bất thường; luôn đọc cùng NPL và VCSH/TTS.
+
+  ROA:
+    name: Return on Average Assets (ROAA TTM)
+    short_label: ROA (TTM)
+    description: Tỷ suất sinh lời trên tổng tài sản bình quân 4 quý trượt (TTM).
+    formula: SUM(NPAT_4Q) / AVERAGE(Total_Assets_4Q)
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.roa
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 0.012'
+    caveat: Không so sánh máy móc giữa ngân hàng bán lẻ biên cao và ngân hàng doanh nghiệp quy mô lớn.
+
+  NIM:
+    name: Net Interest Margin (NIM TTM)
+    short_label: NIM (TTM)
+    description: Biên lãi thuần 4 quý trượt. Phản ánh phần chênh lệch giữa lợi suất cho vay/đầu tư và chi phí huy động vốn.
+    formula: Net_Interest_Income_TTM / Average_Earning_Assets
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.net_interest_margin
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 0.032'
+    caveat: NIM cao nhờ CASA rẻ (chi phí vốn thấp) bền vững hơn NIM cao nhờ cho vay lãi suất rủi ro cao (thường kéo theo NPL tăng).
+
+  YIELD_ON_ASSETS:
+    name: Average Yield on Earning Assets
+    short_label: Lợi suất tài sản (Yield)
+    description: Lãi suất bình quân thu được trên danh mục tài sản sinh lời (cho vay khách hàng, trái phiếu, liên ngân hàng).
+    formula: Interest_Income_TTM / Average_Earning_Assets
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.avg_yield_on_assets
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Yield cao bất thường thường đi kèm khẩu vị rủi ro cao (tài chính tiêu dùng, BĐS, SME).
+
+  COST_OF_FUNDS:
+    name: Average Cost of Funds (CoF)
+    short_label: Chi phí vốn (CoF)
+    description: Lãi suất bình quân ngân hàng phải trả cho toàn bộ nguồn vốn huy động (tiền gửi, giấy tờ có giá, liên ngân hàng).
+    formula: ABS(Interest_Expense_TTM) / Average_Interest_Bearing_Liabilities
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.avg_cost_of_funds
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Chi phí vốn thấp là lợi thế cạnh tranh bền vững, thường gắn chặt với tỷ lệ CASA cao.
+
+  CIR:
+    name: Cost to Income Ratio (CIR)
+    short_label: CIR
+    description: Tỷ lệ chi phí hoạt động trên tổng thu nhập hoạt động (TOI). Số đồng chi phí bỏ ra để thu về 100 đồng doanh thu.
+    formula: ABS(OPEX) / TOI
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.cost_to_income_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: <= 0.35
+    caveat: Kỳ Q1–Q3 tính trên 1 quý đơn lẻ, kỳ Q4 theo chuẩn năm; thu nhập ngoài lãi đột biến có thể làm CIR thấp tạm thời.
+
+  PPOP:
+    name: Pre-Provision Operating Profit (PPOP)
+    short_label: Lợi nhuận trước dự phòng (PPOP)
+    description: Lợi nhuận thuần từ hoạt động kinh doanh trước chi phí dự phòng rủi ro tín dụng. Phản ánh sức kiếm tiền lõi của ngân hàng.
+    formula: TOI - ABS(OPEX)
+    unit: vnd_billion
+    authoritative_source: mart_camels.fact_quarterly_financial_statements
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Tách biệt năng lực tạo doanh thu lõi với biến động trích lập/hoàn nhập dự phòng từng quý.
+
+  PROVISION_TO_PPOP:
+    name: Provision to PPOP Ratio
+    short_label: Dự phòng / PPOP
+    description: Tỷ lệ chi phí dự phòng rủi ro tín dụng bào mòn lợi nhuận trước dự phòng.
+    formula: Provision_Expense_Signed / PPOP
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_financial_statements
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Tỷ lệ âm thể hiện hoàn nhập dự phòng (VD VAB Q3/2026); tỷ lệ > 50% cho thấy áp lực xử lý nợ xấu nặng.
+
+  NPL:
+    name: Non-Performing Loans Ratio (NPL — Nhóm 3–5)
+    short_label: Tỷ lệ nợ xấu (NPL)
+    description: Tỷ lệ nợ xấu (Nhóm 3 Dưới tiêu chuẩn + Nhóm 4 Nghi ngờ + Nhóm 5 Có khả năng mất vốn) trên tổng dư nợ theo Thông tư 31/2024/TT-NHNN (thay thế TT11/2021).
+    formula: (Group_3 + Group_4 + Group_5) / Total_Customer_Loans
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.npl_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: <= 0.03
+    caveat: NPL bề mặt có thể giảm nhờ xóa nợ ngoại bảng hoặc tăng trưởng tín dụng nhanh; luôn đọc kèm LLR và Nợ nhóm 2.
+
+  LLR:
+    name: Loan Loss Reserve Coverage (LLR)
+    short_label: Bao phủ nợ xấu (LLR)
+    description: Tỷ lệ số dư quỹ dự phòng rủi ro cho vay khách hàng trên tổng nợ xấu nhóm 3–5. Đo độ dày bộ đệm chịu lỗ.
+    formula: ABS(Loan_Loss_Reserve_BS) / Total_NPL_Group_3_5
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.loan_loss_reserve_to_npls
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 1.00'
+    caveat: LLR chưa phản ánh giá trị tài sản bảo đảm (không có trên BCTC công khai). Dưới 50% là bộ đệm mỏng.
+
+  CREDIT_COST:
+    name: Annualized Credit Cost Ratio
+    short_label: Chi phí tín dụng (Q×4)
+    description: Tỷ lệ chi phí dự phòng rủi ro tín dụng quý quy năm (×4) trên tổng dư nợ cho vay khách hàng.
+    formula: (Provision_Expense_Q * 4) / Loans_to_Customers
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.credit_cost_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Quy đổi từ 1 quý nhân 4 nên biến động mạnh hơn chi phí tín dụng TTM nếu ngân hàng dồn trích lập cuối năm.
+
+  GROUP2_RATIO:
+    name: Special Mention Loans Ratio (Nợ nhóm 2 — TT31/2024)
+    short_label: Nợ nhóm 2 (%)
+    description: Tỷ lệ nợ cần chú ý (quá hạn 10–90 ngày hoặc cơ cấu lại lần đầu) bóc từ thuyết minh BCTC Q3/2026. Chỉ báo cảnh báo sớm nợ xấu.
+    formula: Group_2_Loans_PDF / Total_Classified_Loans_PDF
+    unit: percent
+    authoritative_source: mart_camels.fact_pdf_financial_notes.effective_group_2_ratio_pct
+    grain: bank_sk x 2026Q3
+    caveat: Dữ liệu thuyết minh hiện có 1 kỳ (2026Q3); OCB dùng số soát xét 2026H1, TCB theo phạm vi ngân hàng mẹ tách TCBS.
+
+  ACCRUED_INTEREST_RATIO:
+    name: Accrued Interest Receivable / Total Assets
+    short_label: Lãi dự thu / TTS
+    description: Tỷ lệ các khoản lãi và phí phải thu (đã hạch toán doanh thu nhưng chưa thực thu tiền) trên tổng tài sản.
+    formula: Accrued_Interest_PDF / Total_Assets_DB
+    unit: percent
+    authoritative_source: mart_camels.fact_pdf_financial_notes.effective_accrued_interest_to_assets_pct
+    grain: bank_sk x 2026Q3
+    caveat: Phụ thuộc một phần vào kỳ hạn cho vay; chỉ mang tính tín hiệu cần kiểm tra chất lượng dòng tiền lãi, không quy chụp lãi ảo.
+
+  CORP_BOND_RATIO:
+    name: Corporate Bonds / Total Loans
+    short_label: TPDN / Dư nợ
+    description: Tỷ trọng trái phiếu doanh nghiệp (tổ chức kinh tế phát hành) so với tổng dư nợ cho vay khách hàng từ thuyết minh BCTC.
+    formula: Corporate_Bonds_PDF / Total_Classified_Loans_PDF
+    unit: percent
+    authoritative_source: mart_camels.fact_pdf_financial_notes.effective_corp_bond_to_loans_pct
+    grain: bank_sk x 2026Q3 (hỗ trợ nguồn 2026H1 có nhãn)
+    caveat: Ngân hàng không thuyết minh tách biệt được giữ nguyên N/A (Không TM), tuyệt đối không điền 0%.
+
+  RE_LENDING_RATIO:
+    name: Real Estate Lending Ratio
+    short_label: Cho vay BĐS (%)
+    description: Tỷ trọng dư nợ hoạt động kinh doanh bất động sản trên tổng dư nợ phân loại theo ngành từ thuyết minh BCTC.
+    formula: Real_Estate_Loans_PDF / Total_Loans_By_Sector_PDF
+    unit: percent
+    authoritative_source: mart_camels.fact_pdf_financial_notes.effective_re_lending_ratio_pct
+    grain: bank_sk x 2026Q3 (hỗ trợ nguồn 2026H1 có nhãn)
+    caveat: Cách phân loại ngành nghề giữa các ngân hàng có khác biệt; ô trống giữ N/A (Không TM), không xếp hạng cưỡng ép.
+
+  CASA:
+    name: Current Account Savings Account Ratio (CASA)
+    short_label: Tỷ lệ CASA
+    description: Tỷ trọng tiền gửi không kỳ hạn và tiền gửi ký quỹ trên tổng tiền gửi khách hàng — nguồn vốn giá rẻ nhất của ngân hàng.
+    formula: (Demand_Deposits + Margin_Deposits) / Total_Customer_Deposits
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.casa_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 0.20'
+    caveat: CASA cao giúp hạ chi phí vốn và bảo vệ biên lãi NIM trong giai đoạn lãi suất tăng.
+
+  CAR:
+    name: Capital Adequacy Ratio (CAR)
+    short_label: Hệ số an toàn vốn (CAR)
+    description: Tỷ lệ an toàn vốn tối thiểu theo chuẩn Basel II/III (Thông tư 41/2016 và Thông tư 14/2025/TT-NHNN bổ sung các bộ đệm vốn; mức tối thiểu chung 8%).
+    formula: Total_Regulatory_Capital / Risk_Weighted_Assets
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.capital_adequacy_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    target_benchmark: '>= 0.08'
+    caveat: Dữ liệu nguồn gốc chỉ cập nhật theo kỳ bán niên (25/26 mã Q3/2026 là số mang sang từ 2025H1, riêng MSB 11,65% từ PDF Q3/2026).
+
+  EQUITY_TO_ASSETS:
+    name: Equity to Total Assets Ratio
+    short_label: Vốn chủ / Tổng tài sản
+    description: Tỷ lệ vốn chủ sở hữu trên tổng tài sản — thước đo bộ đệm vốn trực tiếp có đủ 27/27 ngân hàng ở mọi quý.
+    formula: Owners_Equity / Total_Assets
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.equity_to_assets
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Chưa tính trọng số rủi ro tài sản như CAR, nhưng luôn tươi mới 100% mỗi quý; chỉ tiêu trung tính (không tô xanh/đỏ cứng).
+
+  LDR_SIMPLE:
+    name: Simple Loan-to-Deposit Ratio (LDR giản đơn)
+    short_label: Cho vay / Tiền gửi (LDR)
+    description: Tỷ lệ dư nợ cho vay khách hàng chia tiền gửi khách hàng trên Bảng cân đối kế toán.
+    formula: Loans_to_Customers / Deposits_from_Customers
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.ldr_simple
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Khác với LDR điều tiết theo Thông tư 22/2019 (trần 85%) và Thông tư 50/2026/TT-NHNN (hiệu lực 01/12/2026, trần 95%, tính thêm giấy tờ có giá/KBNN) nên KHÔNG vẽ vạch trần điều tiết.
+
+  LOAN_GROWTH_YOY:
+    name: Customer Loan Growth YoY
+    short_label: Tăng trưởng TD (YoY)
+    description: Tốc độ tăng trưởng dư nợ cho vay khách hàng so với cùng kỳ năm trước.
+    formula: (Loans_t - Loans_{t-4}) / Loans_{t-4}
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.loan_growth_yoy
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Tăng trưởng tín dụng rất nhanh có thể tạm thời làm mẫu số lớn lên khiến tỷ lệ NPL trông thấp hơn thực tế.
+
+  DEPOSIT_GROWTH_YOY:
+    name: Customer Deposit Growth YoY
+    short_label: Tăng trưởng Huy động (YoY)
+    description: Tốc độ tăng trưởng tiền gửi khách hàng so với cùng kỳ năm trước.
+    formula: (Deposits_t - Deposits_{t-4}) / Deposits_{t-4}
+    unit: percent
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.deposit_growth_yoy
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Nếu tăng trưởng tín dụng cao hơn nhiều so với huy động, ngân hàng phải dựa nhiều hơn vào giấy tờ có giá hoặc liên ngân hàng.
+
+  PB:
+    name: Price-to-Book Ratio (P/B)
+    short_label: Định giá P/B
+    description: Thị giá cổ phiếu chia cho giá trị sổ sách trên mỗi cổ phiếu (BVPS). Thước đo định giá chuẩn của ngành ngân hàng.
+    formula: Market_Price / Book_Value_Per_Share
+    unit: multiple
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.pb_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: P/B kỳ 2026Q3 trong kho được chốt theo giá ngày nạp 11/11/2026 (khác ngày giá thị trường 11/12/2026). P/B < 1 không tự động đồng nghĩa rẻ nếu ROE thấp hoặc nợ xấu cao.
+
+  PE:
+    name: Price-to-Earnings Ratio (P/E)
+    short_label: Định giá P/E
+    description: Thị giá cổ phiếu chia cho thu nhập trên mỗi cổ phiếu 4 quý gần nhất (EPS TTM).
+    formula: Market_Price / EPS_TTM
+    unit: multiple
+    authoritative_source: mart_camels.fact_quarterly_banking_ratios.pe_ratio
+    grain: bank_sk x fiscal_year x fiscal_quarter
+    caveat: Dễ bị nhiễu mạnh theo chu kỳ trích lập/hoàn nhập dự phòng từng quý nên chỉ dùng làm chỉ tiêu phụ cạnh P/B.
+
+  ADTV_20D:
+    name: 20-Day Average Daily Trading Value (GTGD TB 20P)
+    short_label: GTGD TB 20P (tỷ/phiên)
+    description: Giá trị giao dịch trung bình 20 phiên gần nhất (tỷ VND/phiên), đo tính thanh khoản thực tế của cổ phiếu trên sàn.
+    formula: MEAN(turnover_vnd_20D) / 1e9
+    unit: vnd_billion_per_day
+    authoritative_source: mart_technical.fact_daily_market_ohlcv.turnover_vnd
+    grain: bank_sk x latest_date
+    caveat: Cổ phiếu có GTGD TB 20P quá nhỏ (< 5 tỷ/phiên) thường có biên độ trượt giá lớn khi giao dịch.

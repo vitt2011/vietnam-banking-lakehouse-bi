@@ -1,0 +1,30 @@
+# Python & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Secrets & Local Config (NEVER COMMIT)
+.env
+.env.local
+*.pem
+*.key
+
+# Runtime Logs, Manifests & Research Cache
+runtime/logs/
+runtime/backups/
+runtime/manifests/
+runtime/quant_cache/
+runtime/research_snapshots/
+*.log
+
+# OS / IDE Junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

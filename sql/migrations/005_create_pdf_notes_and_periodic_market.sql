@@ -1,0 +1,85 @@
+-- ==============================================================================
+-- MIGRATION: 005_create_pdf_notes_and_periodic_market.sql
+-- TẦNG THUYẾT MINH BCTC PDF THẬT (27/27 NH) & TỔNG HỢP GIÁ TUẦN/THÁNG (D/W/M)
+-- ==============================================================================
+
+CREATE SCHEMA IF NOT EXISTS mart_camels;
+CREATE SCHEMA IF NOT EXISTS mart_technical;
+
+CREATE TABLE IF NOT EXISTS mart_camels.fact_pdf_financial_notes (
+    bank_sk INTEGER NOT NULL,
+    ticker VARCHAR(10) NOT NULL,
+    fiscal_year INTEGER NOT NULL,
+    fiscal_quarter INTEGER NOT NULL,
+    period_name VARCHAR(16) NOT NULL,
+    dq_status VARCHAR(36) NOT NULL,
+    loan_diff_pct NUMERIC(8,3),
+    group_1_bn NUMERIC(18,3),
+    group_2_bn NUMERIC(18,3),
+    group_3_bn NUMERIC(18,3),
+    group_4_bn NUMERIC(18,3),
+    group_5_bn NUMERIC(18,3),
+    pdf_loans_sum_bn NUMERIC(18,3),
+    db_gross_loans_bn NUMERIC(18,3),
+    group_2_ratio_pct NUMERIC(8,3),
+    npl_pdf_ratio_pct NUMERIC(8,3),
+    accrued_interest_bn NUMERIC(18,3),
+    accrued_interest_to_assets_pct NUMERIC(8,3),
+    corporate_bonds_bn NUMERIC(18,3),
+    corp_bond_to_loans_pct NUMERIC(8,3),
+    real_estate_loans_bn NUMERIC(18,3),
+    re_lending_ratio_pct NUMERIC(8,3),
+    car_consolidated_pct NUMERIC(8,3),
+    car_tier1_pct NUMERIC(8,3),
+    car_source_period VARCHAR(16),
+    auditor_firm VARCHAR(120),
+    auditor_opinion VARCHAR(40),
+    emphasis_summary TEXT,
+    auditor_source_period VARCHAR(16),
+    lnst_yoy_direction VARCHAR(20),
+    lnst_change_pct NUMERIC(8,2),
+    lnst_variance_reasons JSONB,
+    citations JSONB,
+    source_pdf_url TEXT,
+    auditor_pdf_url TEXT,
+    explanation_pdf_url TEXT,
+    model_used VARCHAR(64),
+    -- Effective fallback fields (for clean P2 Rule-Pass & P6 due-diligence display)
+    effective_period VARCHAR(16),
+    effective_dq_status VARCHAR(36),
+    effective_group_2_ratio_pct NUMERIC(8,3),
+    effective_npl_pdf_ratio_pct NUMERIC(8,3),
+    effective_accrued_interest_to_assets_pct NUMERIC(8,3),
+    effective_corp_bond_to_loans_pct NUMERIC(8,3),
+    corp_bond_source_period VARCHAR(16),
+    effective_re_lending_ratio_pct NUMERIC(8,3),
+    re_lending_source_period VARCHAR(16),
+    h1_corp_bond_to_loans_pct NUMERIC(8,3),
+    h1_re_lending_ratio_pct NUMERIC(8,3),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (bank_sk, fiscal_year, fiscal_quarter)
+);
+
+CREATE TABLE IF NOT EXISTS mart_technical.fact_periodic_market_summary (
+    bank_sk INTEGER NOT NULL,
+    ticker VARCHAR(10) NOT NULL,
+    timeframe VARCHAR(2) NOT NULL,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    open_price DOUBLE PRECISION,
+    high_price DOUBLE PRECISION,
+    low_price DOUBLE PRECISION,
+    close_price DOUBLE PRECISION,
+    volume BIGINT,
+    turnover_vnd DOUBLE PRECISION,
+    return_pct DOUBLE PRECISION,
+    sma_20 DOUBLE PRECISION,
+    sma_50 DOUBLE PRECISION,
+    avg_volume_20 DOUBLE PRECISION,
+    volume_surge_ratio DOUBLE PRECISION,
+    vnindex_close DOUBLE PRECISION,
+    vnindex_return_pct DOUBLE PRECISION,
+    excess_return_vs_vnindex DOUBLE PRECISION,
+    rs_vs_vnindex DOUBLE PRECISION,
+    PRIMARY KEY (bank_sk, timeframe, period_end)
+);
