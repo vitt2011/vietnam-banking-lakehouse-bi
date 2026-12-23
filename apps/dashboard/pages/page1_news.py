@@ -44,11 +44,6 @@ def _trim_words(text: Any, max_len: int) -> str:
     return (cut or s[: max_len - 1]) + "…"
 
 
-def _is_blocked_image_host(url: str) -> bool:
-    u = str(url or "").lower()
-    return any(h in u for h in ("dantri.com.vn", "icdn.dantri.com", "dantricdn.com"))
-
-
 def _badge_color(source_name: str) -> str:
     s = str(source_name or "")
     for key, color in SOURCE_BADGE_COLORS.items():
@@ -63,11 +58,11 @@ def _img_tag(url: str, source_name: str, topic: str, height_px: int = 165) -> st
     safe_src_lbl = html.escape(str(source_name or "Nguồn tin")[:20])
     safe_topic = html.escape(_trim_words(topic or source_name or "Ngân hàng", 42))
     grad_bg = f"background:linear-gradient(135deg,{badge_c} 0%,#0F172A 100%);"
-    if src.startswith("http") and not _is_blocked_image_host(src):
+    if src.startswith("http"):
         return (
             f'<div class="vn-news-img-wrap" style="height:{height_px}px;{grad_bg}">'
             f'<span class="vn-src-badge" style="background:{badge_c};">{safe_src_lbl}</span>'
-            f'<img src="{html.escape(src, quote=True)}" '
+            f'<img src="{html.escape(src, quote=True)}" referrerpolicy="no-referrer" '
             f'onerror="this.style.display=\'none\';" alt=""/>'
             f'</div>'
         )
@@ -88,11 +83,11 @@ def _mini_thumb_html(url: str, source_name: str, topic: str) -> str:
     safe_src = html.escape(str(source_name or "Báo chí")[:14])
     safe_topic = html.escape(_trim_words(topic or source_name or "Ngân hàng", 28))
     grad_bg = f"background:linear-gradient(135deg,{bc} 0%,#0F172A 100%);"
-    if img_u.startswith("http") and not _is_blocked_image_host(img_u):
+    if img_u.startswith("http"):
         return (
             f'<div class="vn-news-mini-thumb" style="{grad_bg}">'
             f'<span class="vn-src-badge-sm" style="background:{bc};">{safe_src}</span>'
-            f'<img src="{html.escape(img_u, quote=True)}" onerror="this.style.display=\'none\';" alt=""/>'
+            f'<img src="{html.escape(img_u, quote=True)}" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';" alt=""/>'
             f'</div>'
         )
     return (
