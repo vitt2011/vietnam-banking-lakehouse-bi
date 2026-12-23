@@ -205,7 +205,115 @@ def _fetch_midday_price_board(now_dt: Optional[datetime] = None) -> Dict[str, An
     }
 
 
-def run_news_hourly_sync(force: bool = False, now_dt: Optional[datetime] = None) -> Dict[str, Any]:
+def _is_git_push_cooldown(
+    state: Dict[str, Any],
+    min_interval_minutes: int,
+    now_dt: Optional[datetime] = None,
+) -> bool:
+    if min_interval_minutes <= 0:
+        return False
+    if state.get("last_git_push_status") != "SUCCESS":
+        return False
+    last_iso = state.get("last_git_push_at")
+    if not last_iso:
+        return False
+    try:
+        last_dt = datetime.fromisoformat(str(last_iso))
+        now = now_dt or datetime.now()
+        if last_dt.tzinfo is not None and now.tzinfo is None:
+            now = now.replace(tzinfo=last_dt.tzinfo)
+        return (now - last_dt).total_seconds() < min_interval_minutes * 60
+    except Exception:
+        return False
+
+
+def _git_publish_snapshots(
+    reason: str,
+    min_interval_minutes: int = 0,
+    now_dt: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Commit and push ONLY data_snapshot/ to origin/main with safe guards and cooldown."""
+    now = now_dt or datetime.now()
+    state = _read_sync_state()
+
+    if _is_git_push_cooldown(state, min_interval_minutes=min_interval_minutes, now_dt=now):
+        logger.info("[GIT PUBLISH] Bỏ qua (%s): chưa qua cooldown %d phút.", reason, min_interval_minutes)
+        return {"status": "SKIPPED_COOLDOWN", "reason": reason}
+
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
+    def _run_git(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(CODE_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            creationflags=creation_flags,
+        )
+
+    def _record_failure(err_msg: str) -> Dict[str, Any]:
+        short_err = (err_msg or "").strip()[-400:]
+        logger.warning("[GIT PUBLISH] Thất bại (%s): %s", reason, short_err)
+        st = _read_sync_state()
+        st["last_git_push_status"] = "FAILED"
+        st["last_git_push_error"] = short_err
+        st["last_git_push_reason"] = reason
+        _write_sync_state(st)
+        return {"status": "FAILED", "reason": reason, "error": short_err}
+
+    try:
+        branch_res = _run_git(["rev-parse", "--abbrev-ref", "HEAD"])
+        if branch_res.returncode != 0:
+            return _record_failure(branch_res.stderr or branch_res.stdout or "rev-parse failed")
+        branch = (branch_res.stdout or "").strip()
+        if branch != "main":
+            logger.info("[GIT PUBLISH] Bỏ qua (%s): branch hiện tại là '%s' (không phải main).", reason, branch)
+            return {"status": "SKIPPED_BRANCH", "branch": branch}
+
+        add_res = _run_git(["add", "--", "data_snapshot/"])
+        if add_res.returncode != 0:
+            return _record_failure(add_res.stderr or add_res.stdout or "git add failed")
+
+        diff_res = _run_git(["diff", "--cached", "--quiet", "--", "data_snapshot/"])
+        if diff_res.returncode == 0:
+            logger.info("[GIT PUBLISH] Không có thay đổi mới trong data_snapshot/ (%s).", reason)
+            return {"status": "NO_CHANGES", "reason": reason}
+        if diff_res.returncode != 1:
+            return _record_failure(diff_res.stderr or diff_res.stdout or "git diff failed")
+
+        commit_msg = f"chore(data): auto-sync snapshot ({reason}, {now:%Y-%m-%d %H:%M})"
+        commit_res = _run_git(["commit", "--only", "data_snapshot", "-m", commit_msg])
+        if commit_res.returncode != 0:
+            return _record_failure(commit_res.stderr or commit_res.stdout or "git commit failed")
+
+        push_res = _run_git(["push", "origin", "main"])
+        if push_res.returncode != 0:
+            return _record_failure(push_res.stderr or push_res.stdout or "git push failed")
+
+        st = _read_sync_state()
+        st["last_git_push_at"] = now.isoformat(timespec="seconds")
+        st["last_git_push_status"] = "SUCCESS"
+        st["last_git_push_reason"] = reason
+        st.pop("last_git_push_error", None)
+        _write_sync_state(st)
+
+        logger.info("[GIT PUBLISH] Đã commit & push data_snapshot/ lên origin/main (%s).", reason)
+        return {"status": "SUCCESS", "reason": reason, "pushed_at": st["last_git_push_at"]}
+    except Exception as exc:
+        return _record_failure(str(exc))
+
+
+def run_news_hourly_sync(
+    force: bool = False,
+    now_dt: Optional[datetime] = None,
+    publish: bool = False,
+) -> Dict[str, Any]:
     """Run incremental 10-feed RSS + 27-bank news hub refresh and record timestamp."""
     now = now_dt or datetime.now()
     logger.info(">>> [HOURLY NEWS SYNC] Bắt đầu đồng bộ tin tức RSS & Hub...")
@@ -215,7 +323,10 @@ def run_news_hourly_sync(force: bool = False, now_dt: Optional[datetime] = None)
     state["last_news_counts"] = counts
     _write_sync_state(state)
     logger.info(">>> [HOURLY NEWS SYNC] Hoàn tất: %s", counts)
-    return {"status": "SUCCESS", "counts": counts, "updated_at": state["last_news_rss_at"]}
+    res: Dict[str, Any] = {"status": "SUCCESS", "counts": counts, "updated_at": state["last_news_rss_at"]}
+    if publish:
+        res["git_publish"] = _git_publish_snapshots(reason="news", min_interval_minutes=360, now_dt=now)
+    return res
 
 
 def run_midday_session_sync(
@@ -248,6 +359,8 @@ def run_midday_session_sync(
     if _is_news_stale(state, max_age_minutes=60, now_dt=now):
         run_news_hourly_sync(now_dt=now)
 
+    git_publish = _git_publish_snapshots(reason="midday", min_interval_minutes=180, now_dt=now)
+
     logger.info(
         ">>> [MIDDAY SYNC] Hoàn tất tạm tính phiên sáng: %d NH | trading_date=%s",
         len(pulse_payload.get("banks") or {}),
@@ -257,6 +370,7 @@ def run_midday_session_sync(
         "status": "MIDDAY_PROVISIONAL",
         "trading_date": pulse_payload["trading_date"],
         "bank_count": len(pulse_payload.get("banks") or {}),
+        "git_publish": git_publish,
     }
 
 
@@ -341,11 +455,14 @@ def run_eod_session_sync(
     state["last_eod_snapshot_ok"] = snapshot_ok
     _write_sync_state(state)
 
+    git_publish = _git_publish_snapshots(reason=f"eod-{final_str}", min_interval_minutes=0, now_dt=now)
+
     logger.info(
-        ">>> [EOD SYNC] Hoàn tất: trading_date=%s | pipeline_ok=%s | snapshot_ok=%s",
+        ">>> [EOD SYNC] Hoàn tất: trading_date=%s | pipeline_ok=%s | snapshot_ok=%s | git_publish=%s",
         final_str,
         pipeline_ok,
         snapshot_ok,
+        git_publish.get("status"),
     )
     return {
         "status": "EOD_FINAL",
@@ -353,6 +470,7 @@ def run_eod_session_sync(
         "pipeline_ok": pipeline_ok,
         "snapshot_ok": snapshot_ok,
         "news": news_res,
+        "git_publish": git_publish,
     }
 
 
@@ -416,6 +534,11 @@ def run_night_catchup_sync(
         news_refreshed = True
         state = _read_sync_state()
 
+    git_publish: Optional[Dict[str, Any]] = None
+    if news_refreshed or state.get("last_git_push_status") != "SUCCESS":
+        git_publish = _git_publish_snapshots(reason="catchup", min_interval_minutes=360, now_dt=now)
+        state = _read_sync_state()
+
     state["last_catchup_check_at"] = now.isoformat(timespec="seconds")
     state["last_catchup_status"] = "UP_TO_DATE"
     _write_sync_state(state)
@@ -430,4 +553,5 @@ def run_night_catchup_sync(
         "catchup_triggered_eod": False,
         "latest_ohlcv_date": actual_ohlcv_dt.strftime("%Y-%m-%d"),
         "news_refreshed": news_refreshed,
+        "git_publish": git_publish,
     }

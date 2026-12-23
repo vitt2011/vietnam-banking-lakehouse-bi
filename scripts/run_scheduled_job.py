@@ -68,7 +68,7 @@ def main() -> int:
         )
 
         if args.mode == "news":
-            res = run_news_hourly_sync(force=args.force)
+            res = run_news_hourly_sync(force=args.force, publish=True)
         elif args.mode == "midday":
             res = run_midday_session_sync(force=args.force)
         elif args.mode == "eod":

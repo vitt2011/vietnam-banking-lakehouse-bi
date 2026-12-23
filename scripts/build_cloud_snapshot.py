@@ -507,9 +507,7 @@ def main():
     with open(QUANT_CACHE_DIR / "valuation_residual_latest.json", "w", encoding="utf-8") as f:
         json.dump(val_payload, f, ensure_ascii=False, indent=2, allow_nan=False)
 
-    # B. Run unified Sprint 1+ Quantitative Proof engines (Macro Lag, 35Q OOS Backtest, 27-Bank Comovement, [-10,+20] Event Study, FDR Funnel)
-    from stock_analysis.quant_service.quant_funnel_builder import run_all_funnel_and_caches
-    run_all_funnel_and_caches()
+    # B. Legacy quant_funnel_builder removed; Page 5 now computes dynamically from snapshot parquet files.
 
     conn.close()
     total_mb = sum(p.stat().st_size for p in SNAPSHOT_DIR.glob("*")) / (1024 * 1024)

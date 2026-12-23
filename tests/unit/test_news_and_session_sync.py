@@ -91,6 +91,7 @@ class TestNewsAndSessionSync(unittest.TestCase):
                 mock.patch.object(ssm, "_get_latest_ohlcv_date", return_value=date(2026, 11, 27)),
                 mock.patch.object(ssm, "run_eod_session_sync") as m_eod,
                 mock.patch.object(ssm, "run_news_hourly_sync") as m_news,
+                mock.patch.object(ssm, "_git_publish_snapshots", return_value={"status": "SKIPPED_TEST"}) as m_git,
             ):
                 res_ok = ssm.run_night_catchup_sync(force=False, now_dt=sat_2300)
             self.assertEqual(res_ok["status"], "UP_TO_DATE")
