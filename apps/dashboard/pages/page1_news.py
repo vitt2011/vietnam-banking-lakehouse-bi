@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+from datetime import date, timedelta
 from typing import Any, Dict, List
 
 import pandas as pd
@@ -34,6 +35,7 @@ SOURCE_BADGE_COLORS: Dict[str, str] = {
 }
 
 PAGE_SIZE = 8
+DISC_PAGE_SIZE = 100
 
 
 def _trim_words(text: Any, max_len: int) -> str:
@@ -350,23 +352,65 @@ def render_page1_news() -> None:
         "Công bố Chính thức (có PDF)",
     ]
 
+    date_from: date | None = None
+    date_to: date | None = None
+
     with st.container(border=True):
-        c1, c2, c3, c4 = st.columns([1.45, 1.0, 0.85, 1.5], vertical_alignment="bottom")
+        c1, c2, c3, c4 = st.columns([1.45, 1.0, 0.95, 1.4], vertical_alignment="bottom")
         with c1:
             stream = st.radio("Luồng tin", options=stream_options, horizontal=True, key="p1_stream_radio")
         with c2:
             sel_ticker = st.selectbox("Mã ngân hàng", options=["Tất cả (27 NH)"] + all_tickers, key="p1_ticker_filter")
         with c3:
-            time_win = st.selectbox("Thời gian", options=["7 ngày", "30 ngày", "90 ngày", "Tất cả"], index=1, key="p1_time_win")
+            time_win = st.selectbox(
+                "Thời gian",
+                options=["7 ngày", "30 ngày", "90 ngày", "Tất cả", "Tùy chọn ngày..."],
+                index=1,
+                key="p1_time_win",
+            )
         with c4:
             kw = st.text_input("Tìm theo từ khóa", value="", placeholder="VD: lãi suất, tỷ giá, tăng vốn, cổ tức, nợ xấu...", key="p1_kw")
 
-    if stream == stream_options[0]:
-        base = combined_press
-    elif stream == stream_options[1]:
-        base = rss_only
-    else:
-        base = disc_only
+        if stream == stream_options[0]:
+            base = combined_press
+        elif stream == stream_options[1]:
+            base = rss_only
+        else:
+            base = disc_only
+
+        if time_win == "Tùy chọn ngày...":
+            base_dts = pd.to_datetime(base["public_date"], errors="coerce").dropna() if not base.empty else pd.Series(dtype="datetime64[ns]")
+            min_dt = base_dts.min().date() if not base_dts.empty else date(2023, 1, 1)
+            max_dt = base_dts.max().date() if not base_dts.empty else date.today()
+            if min_dt > max_dt:
+                min_dt, max_dt = max_dt, min_dt
+            default_from = max(min_dt, max_dt - timedelta(days=90))
+
+            d_col1, d_col2, d_col3 = st.columns([1.0, 1.0, 2.0], vertical_alignment="bottom")
+            with d_col1:
+                date_from = st.date_input(
+                    "Từ ngày",
+                    value=default_from,
+                    min_value=min_dt,
+                    max_value=max_dt,
+                    format="DD/MM/YYYY",
+                    key="p1_date_from",
+                )
+            with d_col2:
+                date_to = st.date_input(
+                    "Đến ngày",
+                    value=max_dt,
+                    min_value=min_dt,
+                    max_value=max_dt,
+                    format="DD/MM/YYYY",
+                    key="p1_date_to",
+                )
+            if isinstance(date_from, date) and isinstance(date_to, date) and date_from > date_to:
+                date_from, date_to = date_to, date_from
+            with d_col3:
+                st.caption(
+                    f"Phạm vi dữ liệu hiện có: **{min_dt.strftime('%d/%m/%Y')}** – **{max_dt.strftime('%d/%m/%Y')}**"
+                )
 
     filtered = base.copy()
     if not filtered.empty:
@@ -375,6 +419,8 @@ def render_page1_news() -> None:
         days_map = {"7 ngày": 7, "30 ngày": 30, "90 ngày": 90}
         if time_win in days_map and pd.notna(ref_max):
             filtered = filtered[dts >= (ref_max - pd.Timedelta(days=days_map[time_win]))].copy()
+        elif time_win == "Tùy chọn ngày..." and date_from is not None and date_to is not None:
+            filtered = filtered[(dts >= pd.Timestamp(date_from)) & (dts <= pd.Timestamp(date_to))].copy()
 
         if sel_ticker != "Tất cả (27 NH)":
             filtered = filtered[
@@ -393,7 +439,7 @@ def render_page1_news() -> None:
         filtered = filtered.sort_values("public_date", ascending=False).reset_index(drop=True)
 
     # Reset page index when filter signature changes
-    sig = (stream, sel_ticker, time_win, kw.strip().lower())
+    sig = (stream, sel_ticker, time_win, date_from, date_to, kw.strip().lower())
     if st.session_state.get("_p1_filter_sig") != sig:
         st.session_state["_p1_filter_sig"] = sig
         st.session_state["p1_page_idx"] = 0
@@ -440,19 +486,41 @@ def render_page1_news() -> None:
             c_chk, c_cnt = st.columns([1.4, 1.0], vertical_alignment="center")
             with c_chk:
                 only_pdf = st.checkbox("Chỉ hiện văn bản có file PDF đính kèm", value=True, key="p1_disc_only_pdf")
-            disc_show = filtered[filtered["has_attachment_pdf"] == True] if only_pdf else filtered
+            disc_show = (
+                filtered[filtered["has_attachment_pdf"] == True].reset_index(drop=True)
+                if only_pdf
+                else filtered.reset_index(drop=True)
+            )
+            disc_sig = (sig, only_pdf)
+            if st.session_state.get("_p1_disc_sig") != disc_sig:
+                st.session_state["_p1_disc_sig"] = disc_sig
+                st.session_state["p1_disc_page_idx"] = 0
+
+            total_disc = len(disc_show)
+            total_disc_pages = max(1, (total_disc + DISC_PAGE_SIZE - 1) // DISC_PAGE_SIZE)
+            disc_page = min(int(st.session_state.get("p1_disc_page_idx", 0)), total_disc_pages - 1)
+            start_i = disc_page * DISC_PAGE_SIZE
+            end_i = min(total_disc, start_i + DISC_PAGE_SIZE)
+
             with c_cnt:
-                st.caption(f"Hiển thị **{len(disc_show):,}** văn bản công bố chính thức")
+                if total_disc == 0:
+                    st.caption("Hiển thị **0** văn bản công bố chính thức")
+                else:
+                    st.caption(
+                        f"Đang xem **{start_i + 1:,}–{end_i:,}** / **{total_disc:,}** văn bản công bố chính thức"
+                    )
             if disc_show.empty:
                 st.info("Không có văn bản công bố phù hợp.")
             else:
+                disc_slice = disc_show.iloc[start_i:end_i]
                 disp = pd.DataFrame(
                     {
-                        "Ngày": disc_show["public_date"].head(200).apply(_fmt_date_vi),
-                        "Mã": disc_show["tickers_display"].head(200),
-                        "Phân loại": disc_show["category_name"].astype(str).str.slice(0, 28).head(200),
-                        "Tiêu đề văn bản": disc_show["title"].astype(str).apply(lambda t: t[:90] + ("..." if len(t) > 90 else "")).head(200),
-                        "Tài liệu": disc_show["attachment_pdf_url"].replace("", pd.NA).fillna(disc_show["source_url"]).head(200),
+                        "Ngày": disc_slice["public_date"].apply(_fmt_date_vi),
+                        "Mã": disc_slice["tickers_display"],
+                        "Loại": disc_slice["has_attachment_pdf"].apply(lambda x: "📄 PDF" if bool(x) else "🌐 Trang gốc"),
+                        "Phân loại": disc_slice["category_name"].astype(str).str.slice(0, 28),
+                        "Tiêu đề văn bản": disc_slice["title"].astype(str).apply(lambda t: t[:90] + ("..." if len(t) > 90 else "")),
+                        "Tài liệu": disc_slice["attachment_pdf_url"].replace("", pd.NA).fillna(disc_slice["source_url"]),
                     }
                 )
                 st.dataframe(
@@ -463,11 +531,27 @@ def render_page1_news() -> None:
                     column_config={
                         "Ngày": st.column_config.TextColumn(width="small"),
                         "Mã": st.column_config.TextColumn(width="small"),
+                        "Loại": st.column_config.TextColumn(width="small"),
                         "Phân loại": st.column_config.TextColumn(width="medium"),
                         "Tiêu đề văn bản": st.column_config.TextColumn(width="large"),
-                        "Tài liệu": st.column_config.LinkColumn("Mở PDF", display_text="📄 Mở", width="small"),
+                        "Tài liệu": st.column_config.LinkColumn("Liên kết", display_text="Mở ↗", width="small"),
                     },
                 )
+                if total_disc_pages > 1:
+                    dp_prev, dp_lbl, dp_next = st.columns([1.0, 1.5, 1.0], vertical_alignment="center")
+                    with dp_prev:
+                        if st.button("◀ Trang trước", disabled=(disc_page <= 0), use_container_width=True, key="p1_disc_prev"):
+                            st.session_state["p1_disc_page_idx"] = disc_page - 1
+                            st.rerun()
+                    with dp_lbl:
+                        st.markdown(
+                            f'<div style="text-align:center;font-size:0.82rem;color:{TEXT_SECONDARY};font-weight:600;">Trang {disc_page + 1} / {total_disc_pages}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with dp_next:
+                        if st.button("Trang sau ▶", disabled=(disc_page >= total_disc_pages - 1), use_container_width=True, key="p1_disc_next"):
+                            st.session_state["p1_disc_page_idx"] = disc_page + 1
+                            st.rerun()
         else:
             total_items = len(grid_df)
             total_pages = max(1, (total_items + PAGE_SIZE - 1) // PAGE_SIZE)
