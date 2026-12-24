@@ -1,9 +1,9 @@
 {
-  "total_ohlcv": 72022,
+  "total_ohlcv": 72043,
   "total_financials": 945,
   "total_ratios": 881,
-  "total_macro": 56465,
-  "total_news": 85674,
+  "total_macro": 56473,
+  "total_news": 85692,
   "total_governance_edges": 3109,
-  "latest_trading_date": "23/12/2026"
+  "latest_trading_date": "24/12/2026"
 }
