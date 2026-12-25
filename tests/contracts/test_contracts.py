@@ -24,16 +24,9 @@ class TestContracts(unittest.TestCase):
 
         # Kiá»ƒm tra cÃ¡c trá»¥ cá»™t CAMELS
         required_pillars = [
-            "CAMELS_C_CAR",
-            "CAMELS_A_NPL",
-            "CAMELS_A_LLR",
-            "CAMELS_M_CIR",
-            "CAMELS_E_NIM",
-            "CAMELS_E_ROE",
-            "CAMELS_L_CASA",
-            "CAMELS_S_NIM_SENSITIVITY",
-            "VALUATION_GORDON_PB",
-            "TECHNICAL_RSI_14",
+            "ROE", "ROA", "NIM", "CIR", "PPOP", "NPL", "LLR", "CASA", "CAR",
+            "LDR_SIMPLE", "LOAN_GROWTH_YOY", "PB", "PE", "ADTV_20D",
+            "GROUP2_RATIO", "ACCRUED_INTEREST_RATIO", "CORP_BOND_RATIO", "RE_LENDING_RATIO",
         ]
         for pillar in required_pillars:
             self.assertIn(pillar, metrics, f"Thiáº¿u metric contract cho {pillar}")

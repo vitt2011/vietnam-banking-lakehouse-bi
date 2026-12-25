@@ -83,15 +83,16 @@ class TestLabEngineAndBiRules(unittest.TestCase):
         fs = load_financials_quarterly("parquet")
         pdf = load_pdf_financial_notes("parquet")
 
-        mask_all = get_pdf_valid_mask(pdf, verified_only=False)
-        mask_v21 = get_pdf_valid_mask(pdf, verified_only=True)
+        pdf_q3 = pdf[pdf["period_name"] == "2026Q3"].copy()
+        mask_all = get_pdf_valid_mask(pdf_q3, verified_only=False)
+        mask_v23 = get_pdf_valid_mask(pdf_q3, verified_only=True)
         self.assertEqual(int(mask_all.sum()), 25)
-        self.assertEqual(int(mask_v21.sum()), 21)
+        self.assertEqual(int(mask_v23.sum()), 23)
 
         _, meta_all = compute_attention_flags(panel, rat, fs, pdf, "2026Q3", verified_only_pdf=False)
-        _, meta_v21 = compute_attention_flags(panel, rat, fs, pdf, "2026Q3", verified_only_pdf=True)
+        _, meta_v23 = compute_attention_flags(panel, rat, fs, pdf, "2026Q3", verified_only_pdf=True)
         self.assertEqual(meta_all["n_pdf_sample"], 25)
-        self.assertEqual(meta_v21["n_pdf_sample"], 21)
+        self.assertEqual(meta_v23["n_pdf_sample"], 23)
         self.assertGreaterEqual(len(load_metrics_dictionary()), 20)
 
     def test_all_27_waterfalls_reconcile_and_history_queries(self):

@@ -52,7 +52,9 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("ols_residual_pct", panel.columns)
 
         pdf_df = qs.load_pdf_financial_notes()
-        self.assertEqual(len(pdf_df), 27)
+        self.assertEqual(len(pdf_df), 216)
+        self.assertEqual(int((pdf_df["period_name"] == "2026Q3").sum()), 27)
+        self.assertEqual(pdf_df["period_name"].nunique(), 8)
 
         sh_df = qs.load_shareholders()
         vcb_sh = sh_df[sh_df["ticker"] == "VCB"]

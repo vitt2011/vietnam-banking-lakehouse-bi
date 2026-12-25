@@ -103,7 +103,19 @@ def _inspect_pdf(path: Path) -> Dict[str, Any]:
 
 
 def _select_vietstock_doc(items: List[Dict[str, Any]], period: str) -> Optional[Dict[str, Any]]:
-    """Select the best consolidated financial statement document for a given period."""
+    """Select the best consolidated financial statement document for any YYYYQ[1-4], YYYYH1, or YYYYFY period."""
+    m_q = re.match(r"^(\d{4})Q([1-4])$", period)
+    m_h = re.match(r"^(\d{4})H1$", period)
+    m_f = re.match(r"^(\d{4})FY$", period)
+    if m_q:
+        yr_str, q_num = m_q.group(1), int(m_q.group(2))
+    elif m_h:
+        yr_str, q_num = m_h.group(1), 2
+    elif m_f:
+        yr_str, q_num = m_f.group(1), 4
+    else:
+        return None
+
     candidates: List[Tuple[int, Dict[str, Any]]] = []
     for it in items:
         title = str(it.get("Title") or "").strip()
@@ -117,21 +129,33 @@ def _select_vietstock_doc(items: List[Dict[str, Any]], period: str) -> Optional[
             continue
         if any(bad in ul for bad in ("congtyme", "_en_", "/en/")):
             continue
+        if yr_str not in tl:
+            continue
 
         matched = False
-        if period == "2026Q3":
-            if "2026" in tl and ("quý 3" in tl or "q3" in ul):
+        period_bonus = 0
+        if q_num == 1:
+            if "quý 1" in tl or "quy 1" in tl or f"q1" in ul:
                 matched = True
-        elif period == "2026H1":
-            if "2026" in tl and ("6 tháng" in tl or "bán niên" in tl) and "soát xét" in tl:
+        elif q_num == 2:
+            if ("6 tháng" in tl or "bán niên" in tl) and "soát xét" in tl:
                 matched = True
-        elif period == "2025FY":
-            if "2025" in tl and "kiểm toán" in tl:
+                period_bonus = 40  # Prefer reviewed H1 over unreviewed Q2
+            elif "6 tháng" in tl or "bán niên" in tl or "quý 2" in tl or "quy 2" in tl or "q2" in ul:
+                matched = True
+        elif q_num == 3:
+            if "quý 3" in tl or "quy 3" in tl or "q3" in ul:
+                matched = True
+        elif q_num == 4:
+            if "kiểm toán" in tl and "6 tháng" not in tl and "bán niên" not in tl and "quý" not in tl:
+                matched = True
+                period_bonus = 45  # Prefer audited annual FY report over unreviewed Q4
+            elif "quý 4" in tl or "quy 4" in tl or "q4" in ul:
                 matched = True
         if not matched:
             continue
 
-        score = 0
+        score = period_bonus
         if "hợp nhất" in tl or "hopnhat" in ul:
             score += 50
         if "thuyết minh" in tl or "tmbctc" in ul or "đính chính" in tl or "dieuchinh" in ul:
@@ -289,36 +313,57 @@ def run_ingest(
 
     session = _create_session()
     token = _fetch_vietstock_token(session)
-    giai_trinh_map = _query_giai_trinh_links(target_tickers) if include_giai_trinh else {}
+    want_gt = include_giai_trinh and ("2026Q3" in target_periods)
+    giai_trinh_map = _query_giai_trinh_links(target_tickers) if want_gt else {}
 
-    period_doc_type = {
-        "2026Q3": "BCTC_Q3",
-        "2026H1": "BCTC_6T_SOATXET",
-        "2025FY": "BCTC_NAM_KIEMTOAN",
-    }
+    def _doc_type_for_period(p: str) -> str:
+        if p == "2026H1":
+            return "BCTC_6T_SOATXET"
+        if p.endswith("FY"):
+            return "BCTC_NAM_KIEMTOAN"
+        m = re.match(r"^\d{4}Q([1-4])$", p)
+        if m:
+            return f"BCTC_Q{m.group(1)}"
+        return f"BCTC_{p}"
 
     failures: List[Dict[str, Any]] = []
 
     for idx, ticker in enumerate(target_tickers, start=1):
         logger.info("[%d/%d] Fetching document list for %s...", idx, len(target_tickers), ticker)
-        rp = session.post(
-            VIETSTOCK_API_URL,
-            data={"code": ticker, "page": 1, "type": 1, "__RequestVerificationToken": token},
-            headers={
-                "Referer": f"https://finance.vietstock.vn/{ticker}/tai-tai-lieu.htm?doctype=1",
-                "X-Requested-With": "XMLHttpRequest",
-            },
-            timeout=15,
-        )
-        if rp.status_code != 200:
-            logger.error("Vietstock API returned HTTP %s for %s", rp.status_code, ticker)
-            failures.append({"ticker": ticker, "period": "API", "error": f"HTTP {rp.status_code}"})
+        items: List[Dict[str, Any]] = []
+        seen_urls = set()
+        api_failed = False
+        for pg in (1, 2, 3):
+            rp = session.post(
+                VIETSTOCK_API_URL,
+                data={"code": ticker, "page": pg, "type": 1, "__RequestVerificationToken": token},
+                headers={
+                    "Referer": f"https://finance.vietstock.vn/{ticker}/tai-tai-lieu.htm?doctype=1",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                timeout=15,
+            )
+            if rp.status_code != 200:
+                if pg == 1:
+                    logger.error("Vietstock API returned HTTP %s for %s", rp.status_code, ticker)
+                    failures.append({"ticker": ticker, "period": "API", "error": f"HTTP {rp.status_code}"})
+                    api_failed = True
+                break
+            page_items = rp.json()
+            if not isinstance(page_items, list) or not page_items:
+                break
+            for it in page_items:
+                u = str(it.get("Url") or "").strip()
+                if u and u not in seen_urls:
+                    seen_urls.add(u)
+                    items.append(it)
+            time.sleep(0.15)
+        if api_failed:
             continue
-        items = rp.json()
 
         tasks: List[Tuple[str, str, str, str, str]] = []
         for period in target_periods:
-            doc_type = period_doc_type.get(period, f"BCTC_{period}")
+            doc_type = _doc_type_for_period(period)
             doc = _select_vietstock_doc(items, period)
             if not doc:
                 failures.append({"ticker": ticker, "period": period, "doc_type": doc_type, "error": "Not found on Vietstock"})
@@ -326,7 +371,7 @@ def run_ingest(
                 continue
             tasks.append((period, doc_type, str(doc.get("Title") or "").strip(), str(doc.get("Url") or "").strip(), "https://finance.vietstock.vn/"))
 
-        if include_giai_trinh and ticker in giai_trinh_map:
+        if want_gt and ticker in giai_trinh_map:
             gt = giai_trinh_map[ticker]
             tasks.append(("2026Q3", "GIAI_TRINH_Q3", gt["title"], gt["url"], "https://cmsv6.fiingroup.vn/"))
 

@@ -321,6 +321,41 @@ def main():
     df_ratios = df_ratios.drop(columns=["provision_expense", "loans_to_customers"])
 
     # Clean CAR (keep missing as NaN, zero rows == 0.0), enrich 2026Q3 CAR from PDF, precompute CAMELS & OLS
+    # Dynamic Daily P/B: scale latest-quarter anchor P/B (2026-11-11) by adjusted OHLCV close ratio
+    df_ratios["pb_ratio_anchor"] = df_ratios["pb_ratio"]
+    df_ratios["pb_as_of_date"] = pd.NaT
+    PB_ANCHOR_DATE = pd.Timestamp("2026-11-11")
+    if not df_ohlcv.empty:
+        _o = df_ohlcv[["ticker", "trading_date", "close_price"]].copy()
+        _o["trading_date"] = pd.to_datetime(_o["trading_date"])
+        _o = _o.sort_values(["ticker", "trading_date"])
+        _anc = (
+            _o[_o["trading_date"] <= PB_ANCHOR_DATE]
+            .groupby("ticker")["close_price"]
+            .last()
+            .to_dict()
+        )
+        _lat_df = _o.groupby("ticker").tail(1)
+        _lat_px = dict(zip(_lat_df["ticker"], _lat_df["close_price"]))
+        _lat_dt = dict(zip(_lat_df["ticker"], _lat_df["trading_date"]))
+        max_fy = int(df_ratios["fiscal_year"].max())
+        max_fq = int(df_ratios[df_ratios["fiscal_year"] == max_fy]["fiscal_quarter"].max())
+        lat_mask = (df_ratios["fiscal_year"] == max_fy) & (df_ratios["fiscal_quarter"] == max_fq)
+        n_pb_scaled = 0
+        for idx in df_ratios.index[lat_mask]:
+            tk = str(df_ratios.at[idx, "ticker"]).upper()
+            pb_a = df_ratios.at[idx, "pb_ratio_anchor"]
+            c_a = _anc.get(tk)
+            c_l = _lat_px.get(tk)
+            dt_l = _lat_dt.get(tk)
+            if pd.notna(pb_a) and pb_a > 0 and c_a and c_a > 0 and c_l and c_l > 0:
+                pb_new = float(pb_a) * (float(c_l) / float(c_a))
+                if 0.15 <= pb_new <= 15.0:
+                    df_ratios.at[idx, "pb_ratio"] = round(pb_new, 4)
+                    df_ratios.at[idx, "pb_as_of_date"] = dt_l
+                    n_pb_scaled += 1
+        print(f"    Dynamic Daily P/B scaled for {n_pb_scaled} banks ({max_fy}Q{max_fq}, anchor=2026-11-11 -> latest close)")
+
     pdf_path = SNAPSHOT_DIR / "pdf_financial_notes.parquet"
     if not pdf_path.exists() and (GOLD_PDF_DIR / "pdf_financial_notes.parquet").exists():
         df_pdf_notes = pd.read_parquet(GOLD_PDF_DIR / "pdf_financial_notes.parquet")

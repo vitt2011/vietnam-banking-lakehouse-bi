@@ -160,14 +160,15 @@ def get_pdf_valid_mask(df: pd.DataFrame, verified_only: bool = False) -> pd.Seri
 
 def format_pdf_status_badge(effective_dq_status: Any, effective_period: Any = "2026Q3") -> str:
     st_u = str(effective_dq_status or "").strip().upper()
+    per_s = str(effective_period or "").strip().upper() or "2026Q3"
     if not st_u or st_u in ("NAN", "NONE"):
         return "Kỳ lịch sử"
     if st_u == "VERIFIED":
-        return "✓ Q3/2026"
+        return f"✓ {per_s}"
     if st_u == "WARNING":
-        return "⚠ Q3 (WARNING)"
-    if st_u == "VERIFIED_H1_FALLBACK":
-        return "6T/2026 (H1)"
+        return f"⚠ {per_s} (WARNING)"
+    if st_u in ("VERIFIED_H1_FALLBACK", "VERIFIED_PRIOR_FALLBACK"):
+        return f"Fallback ({per_s})"
     if st_u == "VERIFIED_BANK_ONLY_SCOPE":
         return "NH Mẹ (TCB)"
     if st_u == "QUARANTINED":
@@ -181,18 +182,30 @@ def format_pdf_na(val: Any, suffix: str = "%", source_period: Any = None, digits
         return "N/A (Không TM)"
     txt = f"{float(val):.{digits}f}{suffix}"
     sp = str(source_period or "").strip().upper()
-    if sp == "2026H1":
-        txt += " [H1]"
+    if sp.endswith("H1"):
+        txt += f" [{sp}]"
     return txt
 
 
-def resolve_local_pdf_path(ticker: str, doc_kind: str = "BCTC_Q3") -> Optional[Path]:
+def resolve_local_pdf_path(ticker: str, doc_kind: str = "BCTC_Q3", period: str = "2026Q3") -> Optional[Path]:
     """
     Resolve synced local PDF under DataLake/01_bronze/02_unstructured/bctc_pdf.
-    doc_kind: 'BCTC_Q3' | 'BCTC_H1' | 'GIAI_TRINH_Q3'
+    doc_kind: 'BCTC_Q3' | 'BCTC_H1' | 'GIAI_TRINH_Q3' | 'BCTC_PERIOD'
     """
     tk = str(ticker or "").strip().upper()
     if not tk or not BRONZE_PDF_DIR.exists():
+        return None
+    per = str(period or "2026Q3").strip().upper()
+    if doc_kind == "BCTC_PERIOD":
+        q_dir = BRONZE_PDF_DIR / per
+        if q_dir.exists():
+            matches = sorted(q_dir.glob(f"{tk}_{per}_BCTC_*.pdf"))
+            if matches:
+                return matches[0]
+        if per == "2026Q2":
+            p_h1 = BRONZE_PDF_DIR / "2026H1" / f"{tk}_2026H1_BCTC_6T_SOATXET.pdf"
+            if p_h1.exists():
+                return p_h1
         return None
     mapping = {
         "BCTC_Q3": BRONZE_PDF_DIR / "2026Q3" / f"{tk}_2026Q3_BCTC_Q3.pdf",
@@ -279,7 +292,10 @@ def compute_attention_flags(
         return pd.DataFrame(), {}
 
     yr, qtr = int(quarter_str[:4]), int(quarter_str[-1])
-    is_pdf_q = (yr == 2026 and qtr == 3)
+    is_pdf_q = (
+        "effective_group_2_ratio_pct" in panel_df.columns
+        and int(panel_df["effective_group_2_ratio_pct"].notna().sum()) >= 10
+    )
 
     r_yoy = ratios_all[(ratios_all["fiscal_year"] == yr - 1) & (ratios_all["fiscal_quarter"] == qtr)][
         ["ticker", "npl_ratio", "loan_loss_reserve_to_npls"]
@@ -340,11 +356,11 @@ def compute_attention_flags(
     df["f2_label"] = [_fmt_flag(f, f"LLR {v:.0f}%") if pd.notna(v) else "Chưa đánh giá" for f, v in zip(df["f2_llr"], df["llr_pct"])]
     df["f3_label"] = [_fmt_flag(f, f"LNST {v:+.1f}%") if pd.notna(v) else "Chưa đánh giá" for f, v in zip(df["f3_npat"], df["npat_yoy_pct"])]
     df["f4_label"] = [
-        _fmt_flag(f, f"N2 {v:.2f}%") if (pd.notna(f) and pd.notna(v)) else ("Chưa đánh giá" if is_pdf_q else "Chỉ Q3/2026")
+        _fmt_flag(f, f"N2 {v:.2f}%") if (pd.notna(f) and pd.notna(v)) else ("Chưa đánh giá" if is_pdf_q else "Chưa có PDF")
         for f, v in zip(df["f4_g2"], df["effective_group_2_ratio_pct"])
     ]
     df["f5_label"] = [
-        _fmt_flag(f, f"LDT {v:.2f}%") if (pd.notna(f) and pd.notna(v)) else ("Chưa đánh giá" if is_pdf_q else "Chỉ Q3/2026")
+        _fmt_flag(f, f"LDT {v:.2f}%") if (pd.notna(f) and pd.notna(v)) else ("Chưa đánh giá" if is_pdf_q else "Chưa có PDF")
         for f, v in zip(df["f5_ldt"], df["effective_accrued_interest_to_assets_pct"])
     ]
 

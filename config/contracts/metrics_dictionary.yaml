@@ -125,7 +125,7 @@ metrics:
     unit: percent
     authoritative_source: mart_camels.fact_pdf_financial_notes.effective_group_2_ratio_pct
     grain: bank_sk x 2026Q3
-    caveat: Dữ liệu thuyết minh hiện có 1 kỳ (2026Q3); OCB dùng số soát xét 2026H1, TCB theo phạm vi ngân hàng mẹ tách TCBS.
+    caveat: Dữ liệu thuyết minh PDF phủ 8 quý (2024Q4–2026Q3, 216 hồ sơ); các trường hợp lệch kỳ hoặc phạm vi (như OCB 2026Q3 lùi 2026H1, TCB theo phạm vi ngân hàng mẹ) được gắn nhãn và tách khỏi trung vị ngành.
 
   ACCRUED_INTEREST_RATIO:
     name: Accrued Interest Receivable / Total Assets
@@ -227,7 +227,7 @@ metrics:
     unit: multiple
     authoritative_source: mart_camels.fact_quarterly_banking_ratios.pb_ratio
     grain: bank_sk x fiscal_year x fiscal_quarter
-    caveat: P/B kỳ 2026Q3 trong kho được chốt theo giá ngày nạp 11/11/2026 (khác ngày giá thị trường 11/12/2026). P/B < 1 không tự động đồng nghĩa rẻ nếu ROE thấp hoặc nợ xấu cao.
+    caveat: P/B kỳ mới nhất được đồng bộ động hằng ngày theo tỷ số giá đóng cửa đã điều chỉnh. P/B < 1 không tự động đồng nghĩa rẻ nếu ROE thấp hoặc nợ xấu cao.
 
   PE:
     name: Price-to-Earnings Ratio (P/E)

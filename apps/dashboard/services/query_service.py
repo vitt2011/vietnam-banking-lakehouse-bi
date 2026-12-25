@@ -260,12 +260,35 @@ def load_pdf_financial_notes(mode: str = "auto") -> pd.DataFrame:
                        effective_re_lending_ratio_pct::float8, re_lending_source_period,
                        h1_corp_bond_to_loans_pct::float8, h1_re_lending_ratio_pct::float8
                 FROM mart_camels.fact_pdf_financial_notes
-                ORDER BY ticker
+                ORDER BY ticker, fiscal_year, fiscal_quarter
                 """,
                 conn,
             )
             return df
-    return _read_parquet("pdf_financial_notes.parquet")
+    df = _read_parquet("pdf_financial_notes.parquet")
+    if not df.empty and {"fiscal_year", "fiscal_quarter"}.issubset(df.columns):
+        df = df.sort_values(["ticker", "fiscal_year", "fiscal_quarter"]).reset_index(drop=True)
+    return df
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_latest_pb_date_str(mode: str = "auto") -> str:
+    """Return latest dynamic P/B valuation date formatted as DD/MM/YYYY."""
+    try:
+        ratios = load_ratios_quarterly(mode)
+        if not ratios.empty and "pb_as_of_date" in ratios.columns:
+            dts = pd.to_datetime(ratios["pb_as_of_date"], errors="coerce").dropna()
+            if not dts.empty:
+                return dts.max().strftime("%d/%m/%Y")
+    except Exception:
+        pass
+    try:
+        ohlcv = load_ohlcv_daily(mode)
+        if not ohlcv.empty:
+            return pd.to_datetime(ohlcv["trading_date"]).max().strftime("%d/%m/%Y")
+    except Exception:
+        pass
+    return "11/11/2026"
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -591,10 +614,21 @@ def get_quarter_panel(quarter_str: str, mode: str = "auto") -> pd.DataFrame:
         compute_waterfall_components(r)["prov_to_ppop_pct"] for r in panel.to_dict(orient="records")
     ]
 
-    # Attach PDF BCTC notes strictly for 2026+ (no look-ahead into historical quarters)
-    if yr >= 2026 and not pdf.empty:
-        pdf_cols = [c for c in pdf.columns if c not in ("bank_sk", "fiscal_year", "fiscal_quarter")]
-        panel = panel.merge(pdf[pdf_cols], on="ticker", how="left")
+    # Attach PDF BCTC notes strictly matching (fiscal_year, fiscal_quarter) — multi-quarter safe
+    if not pdf.empty and {"fiscal_year", "fiscal_quarter"}.issubset(pdf.columns):
+        pdf_q = pdf[(pdf["fiscal_year"] == yr) & (pdf["fiscal_quarter"] == qtr)].copy()
+        if not pdf_q.empty:
+            pdf_cols = [c for c in pdf_q.columns if c not in ("bank_sk", "fiscal_year", "fiscal_quarter")]
+            panel = panel.merge(pdf_q[pdf_cols].drop_duplicates(subset=["ticker"], keep="last"), on="ticker", how="left")
+        else:
+            for col in (
+                "dq_status", "effective_dq_status", "effective_period", "effective_group_2_ratio_pct",
+                "effective_npl_pdf_ratio_pct", "effective_accrued_interest_to_assets_pct",
+                "effective_corp_bond_to_loans_pct", "corp_bond_source_period",
+                "effective_re_lending_ratio_pct", "re_lending_source_period",
+                "auditor_firm", "auditor_opinion", "source_pdf_url", "auditor_pdf_url", "explanation_pdf_url",
+            ):
+                panel[col] = None
     else:
         for col in (
             "dq_status", "effective_dq_status", "effective_period", "effective_group_2_ratio_pct",
@@ -837,9 +871,15 @@ def get_bank_360_bundle(ticker: str, quarter_str: str, mode: str = "auto") -> Di
     # Exact non-double-counted P&L Waterfall (Billion VND)
     waterfall = compute_waterfall_components(row) if row else {}
 
-    # Real PDF notes & citations (always pull 2026 PDF evidence row for deep audit even if viewing historical Q)
+    # Real PDF notes & citations: match target quarter if present, else fall back to latest available PDF quarter
     pdf_all = load_pdf_financial_notes(mode)
-    pdf_row_df = pdf_all[pdf_all["ticker"] == tk] if not pdf_all.empty else pd.DataFrame()
+    pdf_hist = pd.DataFrame()
+    pdf_row_df = pd.DataFrame()
+    yr_b, qtr_b = parse_quarter_str(quarter_str)
+    if not pdf_all.empty:
+        pdf_hist = pdf_all[pdf_all["ticker"] == tk].sort_values(["fiscal_year", "fiscal_quarter"]).reset_index(drop=True)
+        match_q = pdf_hist[(pdf_hist["fiscal_year"] == yr_b) & (pdf_hist["fiscal_quarter"] == qtr_b)]
+        pdf_row_df = match_q if not match_q.empty else pdf_hist.tail(1)
     pdf_dict = pdf_row_df.iloc[0].to_dict() if not pdf_row_df.empty else {}
     citations = {}
     variance_reasons: List[str] = []
@@ -879,6 +919,7 @@ def get_bank_360_bundle(ticker: str, quarter_str: str, mode: str = "auto") -> Di
         "median_history": med_hist_df,
         "waterfall": waterfall,
         "pdf": pdf_dict,
+        "pdf_history": pdf_hist,
         "citations": citations,
         "variance_reasons": variance_reasons,
         "governance": gov,

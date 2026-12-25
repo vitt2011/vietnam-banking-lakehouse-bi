@@ -66,7 +66,7 @@ def _fetch_db_loan_benchmarks() -> Dict[Tuple[str, int, int], Dict[str, float]]:
                    f.total_assets
             FROM mart_camels.fact_quarterly_financial_statements f
             JOIN master_data.dim_bank b ON f.bank_sk = b.bank_sk
-            WHERE f.fiscal_year >= 2025
+            WHERE f.fiscal_year >= 2024
             """
         )
         bench: Dict[Tuple[str, int, int], Dict[str, float]] = {}
@@ -276,6 +276,23 @@ def validate_silver_records(
         if car_pct is not None and not (6.0 <= float(car_pct) <= 35.0):
             issues.append(f"CAR out of bounds [6, 35]%: {car_pct}%")
             dq_status = "QUARANTINED"
+
+        if accrued_ratio is not None and not (0.0 <= float(accrued_ratio) <= 25.0):
+            issues.append(f"Accrued interest/assets out of bounds [0, 25]%: {accrued_ratio}% (cleared)")
+            accrued_bn = None
+            accrued_ratio = None
+
+        if corp_bond_ratio is not None and float(corp_bond_ratio) > 50.0:
+            issues.append(f"Corp bond/loans extreme ({corp_bond_ratio:.2f}% > 50%): cleared for manual review")
+            corp_bonds_bn = None
+            corp_bond_ratio = None
+        elif corp_bond_ratio is not None and float(corp_bond_ratio) > 30.0:
+            issues.append(f"High corporate bond ratio ({corp_bond_ratio:.2f}% > 30%): verify TCKT vs TCTD lines on source PDF")
+
+        if re_ratio is not None and not (0.0 <= float(re_ratio) <= 100.0):
+            issues.append(f"Real estate ratio out of bounds [0, 100]%: {re_ratio}% (cleared)")
+            re_loans_bn = None
+            re_ratio = None
 
         if g2 is not None and not lq.get("page_number"):
             issues.append("Missing page_number citation for loan_quality_tt11")

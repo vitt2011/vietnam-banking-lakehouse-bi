@@ -1,15 +1,18 @@
 {
-  "last_midday_date": "2026-12-11",
-  "last_midday_at": "2026-12-11T12:00:06",
-  "last_news_rss_at": "2026-12-14T00:00:03",
+  "last_midday_date": "2026-12-25",
+  "last_midday_at": "2026-12-25T12:00:09",
+  "last_news_rss_at": "2026-12-26T02:10:18",
   "last_news_counts": {
-    "macro_rss": 3168,
-    "hub_articles": 19461
+    "macro_rss": 3856,
+    "hub_articles": 19570
   },
-  "last_eod_date": "2026-12-11",
-  "last_eod_at": "2026-12-11T16:08:36",
-  "last_catchup_check_at": "2026-12-13T23:00:02",
+  "last_eod_date": "2026-12-25",
+  "last_eod_at": "2026-12-25T15:45:04",
+  "last_catchup_check_at": "2026-12-26T00:16:55",
   "last_catchup_status": "UP_TO_DATE",
   "last_eod_pipeline_ok": true,
-  "last_eod_snapshot_ok": true
+  "last_eod_snapshot_ok": true,
+  "last_git_push_at": "2026-12-26T02:10:18",
+  "last_git_push_status": "SUCCESS",
+  "last_git_push_reason": "news"
 }

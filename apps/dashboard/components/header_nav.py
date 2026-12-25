@@ -9,7 +9,11 @@ from apps.dashboard.components.data_info_dialog import open_data_info_dialog
 from apps.dashboard.components.guide_dialogs import open_system_guide_dialog
 from apps.dashboard.components.theme import DOMAIN_COLORS
 from apps.dashboard.services.bi_rules import PB_VALUATION_DATE_STR
-from apps.dashboard.services.query_service import get_active_data_mode, load_session_pulse
+from apps.dashboard.services.query_service import (
+    get_active_data_mode,
+    get_latest_pb_date_str,
+    load_session_pulse,
+)
 
 PAGE_META = {
     "P1": (
@@ -66,6 +70,7 @@ def render_top_nav() -> None:
     sp = load_session_pulse()
     td_raw = str(sp.get("trading_date") or "2026-12-11")
     td_fmt = f"{td_raw[8:10]}/{td_raw[5:7]}/{td_raw[0:4]}" if len(td_raw) >= 10 else "11/12/2026"
+    pb_fmt = get_latest_pb_date_str()
     mode_lbl = "Parquet" if get_active_data_mode() == "parquet" else "PostgreSQL"
 
     st.markdown(
@@ -76,7 +81,7 @@ def render_top_nav() -> None:
                 <div class="vn-header-sub">{html.escape(subtitle)}</div>
             </div>
             <div class="vn-header-status">
-                🟢 Giá: {html.escape(td_fmt)} · BCTC: {html.escape(quarter)} · Mốc định giá P/B: {PB_VALUATION_DATE_STR}
+                🟢 Giá: {html.escape(td_fmt)} · BCTC: {html.escape(quarter)} · P/B: {html.escape(pb_fmt)}
             </div>
         </div>
         """,

@@ -14,6 +14,7 @@ from apps.dashboard.services.bi_rules import (
 )
 from apps.dashboard.services.query_service import (
     get_active_data_mode,
+    get_latest_pb_date_str,
     load_dq1_ohlcv_quarantine,
     load_ops_pipeline_runs,
     load_pdf_financial_notes,
@@ -33,10 +34,11 @@ def open_data_info_dialog() -> None:
     except Exception:
         td_fmt = "11/12/2026"
 
+    pb_fmt = get_latest_pb_date_str(mode)
     c1, c2, c3, c4 = st.columns(4)
     render_static_metric(c1, "Chốt giá thị trường", td_fmt, "Chốt phiên")
     render_static_metric(c2, "BCTC mới nhất", "2026Q3", "35 quý (2018–2026)")
-    render_static_metric(c3, "Mốc giá P/B 2026Q3", PB_VALUATION_DATE_STR, "Ngày chốt định giá")
+    render_static_metric(c3, "Định giá P/B", pb_fmt, "Đồng bộ giá đóng cửa")
     render_static_metric(c4, "Nguồn dữ liệu", "Bản nén nhanh" if mode == "parquet" else "Cơ sở dữ liệu", "Sẵn sàng tra cứu")
 
     st.caption(
@@ -85,14 +87,23 @@ def open_data_info_dialog() -> None:
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key="info_cov_hm")
 
     with tab_pdf:
-        pdf = load_pdf_financial_notes(mode)
-        if not pdf.empty:
+        pdf_all = load_pdf_financial_notes(mode)
+        if not pdf_all.empty:
+            all_pers = sorted(pdf_all["period_name"].dropna().unique().tolist(), reverse=True)
+            total_pers = len(all_pers)
+            sel_pdf_p = st.selectbox(
+                f"Chọn kỳ đối soát thuyết minh PDF ({len(pdf_all)} hồ sơ / {total_pers} kỳ)",
+                options=all_pers,
+                index=0,
+                key="info_pdf_period_sel",
+            )
+            pdf = pdf_all[pdf_all["period_name"] == sel_pdf_p].copy()
             vc = pdf["effective_dq_status"].value_counts().to_dict()
+            n_fb = int(vc.get("VERIFIED_H1_FALLBACK", 0) + vc.get("VERIFIED_PRIOR_FALLBACK", 0))
             st.caption(
-                f"Trạng thái kiểm chứng 27 hồ sơ PDF Q3/2026: **{vc.get('VERIFIED', 0)} đạt chuẩn** · "
-                f"**{vc.get('WARNING', 0)} cần lưu ý** (MBB, VAB khớp dư nợ 0,00%, chỉ thiếu số trang; ACB, VPB lệch ~3% phạm vi công ty con chứng khoán) · "
-                "**1 dùng bán niên (OCB)** · **1 phạm vi NH mẹ (TCB, lệch 6,30% tách margin TCBS)**. "
-                "Mọi tính toán trung vị Q3 đều tự động loại OCB và TCB."
+                f"Trạng thái kiểm chứng **{len(pdf)}** hồ sơ PDF kỳ **{sel_pdf_p}**: **{vc.get('VERIFIED', 0)} đạt chuẩn** · "
+                f"**{vc.get('WARNING', 0)} cần lưu ý** · **{n_fb} dùng kỳ soát xét liền trước** · "
+                f"**{vc.get('VERIFIED_BANK_ONLY_SCOPE', 0)} phạm vi NH mẹ**."
             )
             disp = pd.DataFrame(
                 {

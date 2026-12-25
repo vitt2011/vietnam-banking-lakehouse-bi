@@ -38,6 +38,7 @@ from apps.dashboard.services.bi_rules import (
 from apps.dashboard.services.query_service import (
     get_active_data_mode,
     get_available_quarters,
+    get_latest_pb_date_str,
     get_pb_history,
     get_quarter_panel,
     load_corporate_events,
@@ -109,8 +110,17 @@ def render_page4_bank_detail() -> None:
         return
     row = row_df.iloc[0].to_dict()
 
-    # Always pull 2026Q3 PDF evidence row for deep audit
-    pdf_row_df = pdf_all[pdf_all["ticker"] == ticker] if not pdf_all.empty else pd.DataFrame()
+    # Pick matching quarter PDF evidence row if available, else fall back to latest available PDF quarter
+    pb_date_str = get_latest_pb_date_str(mode)
+    pdf_tk_hist = (
+        pdf_all[pdf_all["ticker"] == ticker].sort_values(["fiscal_year", "fiscal_quarter"]).reset_index(drop=True)
+        if not pdf_all.empty
+        else pd.DataFrame()
+    )
+    pdf_row_df = pd.DataFrame()
+    if not pdf_tk_hist.empty:
+        m_q = pdf_tk_hist[pdf_tk_hist["period_name"] == sel_q]
+        pdf_row_df = m_q if not m_q.empty else pdf_tk_hist.tail(1)
     pdf_row = pdf_row_df.iloc[0].to_dict() if not pdf_row_df.empty else {}
 
     flags_df, _ = compute_attention_flags(panel, rat_all, fs_all, pdf_all, sel_q)
@@ -137,7 +147,7 @@ def render_page4_bank_detail() -> None:
             px = row.get("close_price")
             ret3m = row.get("ret_3m_pct")
             st.metric(
-                "Giá 11/12/2026",
+                f"Giá {pb_date_str}",
                 f"{px:,.0f} đ" if pd.notna(px) else "—",
                 f"{ret3m:+.1f}% (3T)" if pd.notna(ret3m) else None,
             )
@@ -150,8 +160,8 @@ def render_page4_bank_detail() -> None:
                 h4,
                 f"P/B ({sel_q})",
                 f"{pb:.2f}x" if pd.notna(pb) else "—",
-                f"Chốt {PB_VALUATION_DATE_STR}" if sel_q == "2026Q3" else sel_q,
-                help="Hệ số Giá thị trường / Giá trị sổ sách mỗi cổ phiếu.",
+                f"Chốt {pb_date_str}" if sel_q == quarters[0] else sel_q,
+                help="Hệ số Giá thị trường / Giá trị sổ sách mỗi cổ phiếu (tự động đồng bộ theo giá đóng cửa ở kỳ mới nhất).",
             )
         with h5:
             aud_op = str(pdf_row.get("auditor_opinion") or "—")
@@ -198,7 +208,7 @@ def render_page4_bank_detail() -> None:
     tab1, tab2, tab3 = st.tabs(
         [
             "📈 Tab 4.1 · Lợi nhuận, Cấu trúc BCTC & Xu hướng",
-            "🛡️ Tab 4.2 · Cơ cấu 5 Nhóm nợ & Thuyết minh (2026Q3)",
+            "🛡️ Tab 4.2 · Cơ cấu 5 Nhóm nợ & Thuyết minh PDF (8 Quý)",
             "💹 Tab 4.3 · Định giá Lịch sử, Giá, Công bố & Sở hữu",
         ]
     )
@@ -469,25 +479,37 @@ def render_page4_bank_detail() -> None:
     # TAB 4.2 — 5 LOAN GROUPS (TT31/2024) & PDF AUDIT TRACEABILITY
     # ==================================================================
     with tab2:
-        if not pdf_row:
+        if pdf_tk_hist.empty:
             st.info(f"Chưa có bản ghi thuyết minh PDF cho {ticker}.")
         else:
+            avail_pdf_pers = sorted(pdf_tk_hist["period_name"].dropna().unique().tolist(), reverse=True)
+            def_pdf_per = sel_q if sel_q in avail_pdf_pers else avail_pdf_pers[0]
+            p_sel_c, p_info_c = st.columns([0.28, 0.72], vertical_alignment="center")
+            with p_sel_c:
+                sel_pdf_q = st.selectbox(
+                    "Kỳ thuyết minh PDF",
+                    options=avail_pdf_pers,
+                    index=avail_pdf_pers.index(def_pdf_per),
+                    key=f"p4_pdf_per_{ticker}",
+                )
+            pdf_row = pdf_tk_hist[pdf_tk_hist["period_name"] == sel_pdf_q].iloc[0].to_dict()
             eff_status = str(pdf_row.get("effective_dq_status") or "")
-            eff_period = str(pdf_row.get("effective_period") or "2026Q3")
+            eff_period = str(pdf_row.get("effective_period") or sel_pdf_q)
             diff_v = float(pdf_row.get("loan_diff_pct") or 0.0)
             warn_note = ""
             if eff_status == "WARNING":
                 if diff_v < 0.5:
-                    warn_note = " *(Khớp 100% tổng dư nợ với BCTC chính; chỉ thiếu đánh số trang trích dẫn PDF)*"
+                    warn_note = " *(Khớp tổng dư nợ với BCTC chính; thiếu đánh số trang trích dẫn PDF)*"
                 else:
-                    warn_note = f" *(Chênh {diff_v:.2f}% do khác phạm vi hợp nhất công ty con chứng khoán)*"
-            st.caption(
-                f"Trạng thái đối soát thuyết minh: **{format_pdf_status_badge(eff_status, eff_period)}** · "
-                f"Kỳ hiệu lực: **{eff_period}** · Sai lệch dư nợ PDF vs BCTC chính: **{diff_v:.2f}%**"
-                + warn_note
-                + (" *(sử dụng số liệu soát xét 2026H1)*" if eff_status == "VERIFIED_H1_FALLBACK" else "")
-                + (" *(TCB thuyết minh phân loại nợ theo phạm vi NH mẹ, tách cho vay margin tại TCBS)*" if eff_status == "VERIFIED_BANK_ONLY_SCOPE" else "")
-            )
+                    warn_note = f" *(Chênh {diff_v:.2f}% so với dư nợ hợp nhất)*"
+            with p_info_c:
+                st.caption(
+                    f"Trạng thái đối soát: **{format_pdf_status_badge(eff_status, eff_period)}** · "
+                    f"Kỳ hiệu lực: **{eff_period}** · Sai lệch dư nợ PDF vs BCTC chính: **{diff_v:.2f}%**"
+                    + warn_note
+                    + (f" *(dùng số liệu soát xét {eff_period})*" if eff_status in ("VERIFIED_H1_FALLBACK", "VERIFIED_PRIOR_FALLBACK") else "")
+                    + (" *(thuyết minh phân loại nợ theo phạm vi NH mẹ)*" if eff_status == "VERIFIED_BANK_ONLY_SCOPE" else "")
+                )
 
             # Metric Cards row: Accrued interest, Corp Bond, Real Estate, CAR, Auditor (uniform height, zero fake arrows)
             m1, m2, m3, m4, m5 = st.columns([1.0, 1.0, 1.0, 1.0, 1.35])
@@ -633,26 +655,92 @@ def render_page4_bank_detail() -> None:
                         if isinstance(aud_u, str) and aud_u.startswith("http"):
                             st.link_button("🌐 Mở BCTC 6T Soát xét ↗", aud_u, use_container_width=True)
                     with u2:
-                        lp_q3 = resolve_local_pdf_path(ticker, "BCTC_Q3")
+                        lp_q3 = resolve_local_pdf_path(ticker, "BCTC_PERIOD", period=sel_pdf_q)
                         if lp_q3 is not None:
                             st.download_button(
-                                "⬇️ Tải BCTC Q3 cục bộ",
+                                f"⬇️ Tải BCTC {sel_pdf_q} cục bộ",
                                 data=lp_q3.read_bytes(),
                                 file_name=lp_q3.name,
                                 mime="application/pdf",
                                 use_container_width=True,
-                                key=f"p4_dl_q3_{ticker}",
+                                key=f"p4_dl_pdf_{ticker}_{sel_pdf_q}",
                             )
-                        lp_h1 = resolve_local_pdf_path(ticker, "BCTC_H1")
-                        if lp_h1 is not None:
-                            st.download_button(
-                                "⬇️ Tải BCTC 6T cục bộ",
-                                data=lp_h1.read_bytes(),
-                                file_name=lp_h1.name,
-                                mime="application/pdf",
-                                use_container_width=True,
-                                key=f"p4_dl_h1_{ticker}",
-                            )
+                        if sel_pdf_q == "2026Q3":
+                            lp_h1 = resolve_local_pdf_path(ticker, "BCTC_H1")
+                            if lp_h1 is not None:
+                                st.download_button(
+                                    "⬇️ Tải BCTC 6T cục bộ",
+                                    data=lp_h1.read_bytes(),
+                                    file_name=lp_h1.name,
+                                    mime="application/pdf",
+                                    use_container_width=True,
+                                    key=f"p4_dl_h1_{ticker}",
+                                )
+
+            # Multi-quarter PDF notes trend chart (2x2) when >= 2 quarters exist
+            if len(pdf_tk_hist) >= 2:
+                def _draw_pdf_trends() -> None:
+                    p_all_valid = pdf_all[
+                        ~pdf_all["effective_dq_status"].fillna("").isin(
+                            ["VERIFIED_H1_FALLBACK", "VERIFIED_PRIOR_FALLBACK", "VERIFIED_BANK_ONLY_SCOPE", "QUARANTINED", "NO_BCTC", ""]
+                        )
+                    ].copy()
+                    p_med = p_all_valid.groupby("period_name")[
+                        [
+                            "effective_group_2_ratio_pct",
+                            "effective_accrued_interest_to_assets_pct",
+                            "effective_corp_bond_to_loans_pct",
+                            "effective_re_lending_ratio_pct",
+                        ]
+                    ].median()
+                    x_pers = sorted(pdf_all["period_name"].dropna().unique().tolist())
+                    tk_idx = pdf_tk_hist.set_index("period_name")
+
+                    fig_pt = make_subplots(
+                        rows=2,
+                        cols=2,
+                        subplot_titles=(
+                            "(1) Nợ nhóm 2 / Dư nợ (%)",
+                            "(2) Lãi dự thu / Tổng tài sản (%)",
+                            "(3) TPDN / Dư nợ (%)",
+                            "(4) Cho vay BĐS / Dư nợ (%)",
+                        ),
+                        vertical_spacing=0.22,
+                        horizontal_spacing=0.10,
+                    )
+                    panels_cfg = [
+                        (1, 1, "effective_group_2_ratio_pct", "#D97706"),
+                        (1, 2, "effective_accrued_interest_to_assets_pct", "#0F3D5E"),
+                        (2, 1, "effective_corp_bond_to_loans_pct", "#7C3AED"),
+                        (2, 2, "effective_re_lending_ratio_pct", "#DC2626"),
+                    ]
+                    for r_i, c_i, col_n, clr in panels_cfg:
+                        y_tk = [float(tk_idx.at[p, col_n]) if (p in tk_idx.index and pd.notna(tk_idx.at[p, col_n])) else np.nan for p in x_pers]
+                        y_md = [float(p_med.at[p, col_n]) if (p in p_med.index and pd.notna(p_med.at[p, col_n])) else np.nan for p in x_pers]
+                        fig_pt.add_trace(
+                            go.Scatter(x=x_pers, y=y_tk, name=f"{ticker}" if (r_i == 1 and c_i == 1) else col_n, showlegend=(r_i == 1 and c_i == 1), mode="lines+markers", line=dict(color=clr, width=2.3), marker=dict(size=6), connectgaps=False),
+                            row=r_i, col=c_i,
+                        )
+                        fig_pt.add_trace(
+                            go.Scatter(x=x_pers, y=y_md, name="Trung vị ngành (mẫu sạch)" if (r_i == 1 and c_i == 1) else "TV", showlegend=(r_i == 1 and c_i == 1), mode="lines", line=dict(color="#94A3B8", width=1.6, dash="dash"), connectgaps=False),
+                            row=r_i, col=c_i,
+                        )
+                    apply_plotly_layout(fig_pt, height=450, margin=dict(l=46, r=20, t=44, b=64))
+                    fig_pt.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.12, xanchor="center", x=0.5))
+                    st.plotly_chart(fig_pt, use_container_width=True, key=f"p4_pdf_trends_{ticker}")
+
+                render_chart_card(
+                    title=f"Xu hướng các chỉ tiêu Thuyết minh PDF của {ticker} ({pdf_tk_hist['period_name'].iloc[0]}–{pdf_tk_hist['period_name'].iloc[-1]})",
+                    subtitle="Đường màu = Ngân hàng này · Đường đứt nét xám = Trung vị ngành trên các hồ sơ khớp chuẩn; ô thiếu giữ ngắt đoạn",
+                    render_body_fn=_draw_pdf_trends,
+                    metric_keys=["GROUP2_RATIO", "ACCRUED_INTEREST", "CORP_BOND_RATIO", "RE_LENDING_RATIO"],
+                    help_parts={
+                        "why": "Theo dõi diễn biến nhiều quý liên tiếp của nợ nhóm 2, lãi dự thu, trái phiếu doanh nghiệp và cho vay bất động sản — các chỉ tiêu không có trong API bảng thông thường.",
+                        "how_to_read": "Đường đi lên đều ở nợ nhóm 2 hoặc lãi dự thu là tín hiệu sớm cần đối chiếu trực tiếp với báo cáo gốc.",
+                        "caveat": "Các kỳ khuyết thuyết minh hoặc bị gắn cờ lệch phạm vi được tách khỏi trung vị ngành và không tự nối qua chỗ trống.",
+                    },
+                    key_prefix="p4_pdf_tr",
+                )
 
     # ==================================================================
     # TAB 4.3 — HISTORICAL P/B BAND, PRICE + EVENTS, DISCLOSURES, GOVERNANCE
@@ -708,7 +796,7 @@ def render_page4_bank_detail() -> None:
 
             render_chart_card(
                 title=f"Vùng Định giá P/B Lịch sử của chính {ticker} (2018Q1–2026Q3)",
-                subtitle=f"So mức P/B hiện tại với dải thường thấy trong 8 năm qua của chính {ticker} (mốc P/B Q3/26: {PB_VALUATION_DATE_STR})",
+                subtitle=f"So mức P/B hiện tại với dải thường thấy trong 8 năm qua của chính {ticker} (đồng bộ giá đóng cửa {pb_date_str})",
                 render_body_fn=_draw_pb_band,
                 metric_keys=["PB", "PE"],
                 help_parts={
@@ -718,7 +806,7 @@ def render_page4_bank_detail() -> None:
                         "- **Đường hiện tại nằm gần mép dưới hoặc dưới dải tô:** Định giá đang thấp hơn lịch sử chính nó.\n"
                         "- **Đường nằm sát mép trên hoặc vượt dải tô:** Thị trường đang trả mức định giá cao hơn thông lệ lịch sử."
                     ),
-                    "caveat": f"Định giá P/B thấp chỉ thực sự hấp dẫn khi chất lượng lợi nhuận và nợ xấu không bị suy giảm. Mốc giá P/B quý 2026Q3 chốt tại ngày {PB_VALUATION_DATE_STR}.",
+                    "caveat": f"Định giá P/B thấp chỉ thực sự hấp dẫn khi chất lượng lợi nhuận và nợ xấu không bị suy giảm. P/B kỳ mới nhất được đồng bộ theo giá đóng cửa {pb_date_str}.",
                 },
                 key_prefix="p4_pb_band",
             )

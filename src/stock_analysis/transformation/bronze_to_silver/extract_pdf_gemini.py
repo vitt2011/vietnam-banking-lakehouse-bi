@@ -179,13 +179,13 @@ QUY TẮC NGHIÊM NGẶT (ANTI-HALLUCINATION):
    - Lấy đúng 5 nhóm nợ: Nhóm 1 (Nợ đủ tiêu chuẩn), Nhóm 2 (Nợ cần chú ý), Nhóm 3 (Nợ dưới tiêu chuẩn), Nhóm 4 (Nợ nghi ngờ), Nhóm 5 (Nợ có khả năng mất vốn), và dòng Tổng cộng cho vay khách hàng.
 4. Đối với `accrued_interest_receivable`: lấy mục "Lãi và phí phải thu" trên Bảng cân đối kế toán hợp nhất (thường nằm trong Tài sản Có khác).
 5. Đối với `corporate_bonds`: tìm mục "Chứng khoán đầu tư" (Sẵn sàng để bán + Giữ đến ngày đáo hạn) trong Thuyết minh.
-   - CHỈ lấy và cộng tổng đúng các dòng **"Chứng khoán nợ / Trái phiếu do các tổ chức kinh tế trong nước (TCKT) phát hành"** (tổng của phần Sẵn sàng để bán + Giữ đến ngày đáo hạn nếu đều có).
-   - TUYỆT ĐỐI KHÔNG lấy tổng toàn bộ "Chứng khoán đầu tư", KHÔNG cộng Trái phiếu Chính phủ, KHÔNG cộng Trái phiếu do các TCTD khác trong nước phát hành (nếu bảng tách riêng dòng TCKT với TCTD/Chính phủ).
-   - Trong `verbatim_quote`, trích đúng tên và số của dòng TCKT đã cộng để đối chiếu. Nếu bảng không tách riêng TCKT, trả về null.
+   - CHỈ lấy và cộng tổng đúng các dòng **"Chứng khoán nợ / Trái phiếu do các TỔ CHỨC KINH TẾ trong nước (TCKT) phát hành"** (cộng phần Sẵn sàng để bán + Giữ đến ngày đáo hạn nếu đều có).
+   - **CẢNH BÁO QUAN TRỌNG VỀ OCR:** TUYỆT ĐỐI PHÂN BIỆT **"TCTD khác"** (*Tổ chức tín dụng khác trong nước* — trái phiếu ngân hàng/công ty tài chính, **BẮT BUỘC LOẠI TRỪ**) với **"TCKT"** (*Tổ chức kinh tế trong nước* — trái phiếu doanh nghiệp, **CHỈ LẤY DÒNG NÀY**). KHÔNG cộng Trái phiếu Chính phủ, KHÔNG cộng Chứng khoán nợ do các TCTD khác phát hành, KHÔNG lấy tổng toàn bộ "Chứng khoán đầu tư".
+   - Trong `verbatim_quote`, trích **nguyên văn** tên từng dòng TCKT đã cộng và số tiền tương ứng để kiểm chứng. Nếu bảng không tách riêng dòng TCKT, trả về null.
 6. Đối với `real_estate_lending`: tìm bảng "Cho vay khách hàng theo ngành kinh tế / lĩnh vực", lấy dư nợ ngành "Kinh doanh bất động sản" (và "Xây dựng" nếu có), cùng tổng dư nợ theo ngành. Nếu BCTC quý này không tách theo ngành thì trả null.
 7. Đối với `capital_adequacy_car`: tìm tỷ lệ an toàn vốn tối thiểu (CAR hợp nhất theo Thông tư 41, đơn vị %, ví dụ 11.5) trong báo cáo soát xét/kiểm toán hoặc thuyết minh nếu có công bố; không có trả null.
 8. Đối với `auditor_info`: nếu là BCTC quý không kiểm toán -> chọn `NOT_AUDITED_QUARTERLY` và `auditor_firm: null`. Nếu có Báo cáo kiểm toán / Soát xét độc lập -> ghi tên công ty kiểm toán (VD: PwC, KPMG, EY, Deloitte...), loại ý kiến, và tóm tắt ngắn vấn đề nhấn mạnh (nếu có).
-9. Mọi trường tìm thấy BẮT BUỘC kèm `page_number` (số trang vật lý trong PDF) và `verbatim_quote` (trích nguyên văn 1 dòng ngắn từ bảng/văn bản để kiểm chứng).
+9. Mọi trường tìm thấy (đặc biệt `loan_quality_tt11` khi có 5 nhóm nợ) BẮT BUỘC kèm `page_number` là số nguyên dương (số trang vật lý trong PDF đang đọc) và `verbatim_quote` (trích nguyên văn 1 dòng ngắn từ bảng/văn bản để kiểm chứng). Không được để `page_number` là null nếu đã trích được số liệu.
 {page_map_note}
 """
 
@@ -323,7 +323,7 @@ def _call_gemini_with_file(
     models: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, Any], str]:
     """Call Gemini generateContent with inline base64 (<=8MB) or Files API (>8MB), with retry & model fallback."""
-    raw_models = models or ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    raw_models = models or ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
     candidate_models = list(dict.fromkeys(m for m in raw_models if m))
     file_size = pdf_path.stat().st_size
     uploaded_info: Optional[Dict[str, Any]] = None
@@ -417,8 +417,12 @@ def _extract_one_doc(
 
     src_path = Path(doc["local_path"])
     if not src_path.exists():
-        logger.warning("Missing local PDF: %s", src_path)
-        return None
+        alt_path = BRONZE_PDF_DIR / period / src_path.name
+        if alt_path.exists():
+            src_path = alt_path
+        else:
+            logger.warning("Missing local PDF: %s (and fallback %s)", src_path, alt_path)
+            return None
 
     tmp_to_cleanup: Optional[Path] = None
     orig_pages: Optional[List[int]] = None
