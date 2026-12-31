@@ -1,8 +1,283 @@
 {
-  "session_phase": "EOD_FINAL",
-  "session_label": "Chốt phiên ATC",
-  "is_provisional": false,
-  "trading_date": "2026-12-30",
-  "updated_at": "2026-12-30T15:45:09",
-  "banks": {}
+  "session_phase": "MIDDAY_PROVISIONAL",
+  "session_label": "Tạm tính phiên sáng (11:30)",
+  "is_provisional": true,
+  "trading_date": "2026-12-31",
+  "updated_at": "2026-12-31T12:00:01",
+  "vnindex": 1584.04,
+  "vnindex_chg_pct": 0.61,
+  "vnfin": 2406.74,
+  "vnfin_chg_pct": 0.91,
+  "banks": {
+    "ACB": {
+      "close_price": 19000.0,
+      "ref_price": 18950.0,
+      "open_price": 18950.0,
+      "high_price": 19000.0,
+      "low_price": 18900.0,
+      "volume": 1199400,
+      "turnover_vnd": 22758.665,
+      "ret_1d_pct": 0.26
+    },
+    "ABB": {
+      "close_price": 15500.0,
+      "ref_price": 15800.0,
+      "open_price": 15700.0,
+      "high_price": 15700.0,
+      "low_price": 15200.0,
+      "volume": 439200,
+      "turnover_vnd": 6799.25,
+      "ret_1d_pct": -1.9
+    },
+    "BAB": {
+      "close_price": 14200.0,
+      "ref_price": 13300.0,
+      "open_price": 13300.0,
+      "high_price": 14200.0,
+      "low_price": 12900.0,
+      "volume": 97200,
+      "turnover_vnd": 1372.08,
+      "ret_1d_pct": 6.77
+    },
+    "BID": {
+      "close_price": 23550.0,
+      "ref_price": 23050.0,
+      "open_price": 23100.0,
+      "high_price": 23600.0,
+      "low_price": 23000.0,
+      "volume": 2546400,
+      "turnover_vnd": 59378.165,
+      "ret_1d_pct": 2.17
+    },
+    "BVB": {
+      "close_price": 10300.0,
+      "ref_price": 10300.0,
+      "open_price": 10300.0,
+      "high_price": 10300.0,
+      "low_price": 10150.0,
+      "volume": 398500,
+      "turnover_vnd": 4074.175,
+      "ret_1d_pct": 0.0
+    },
+    "CTG": {
+      "close_price": 27900.0,
+      "ref_price": 27750.0,
+      "open_price": 27750.0,
+      "high_price": 27950.0,
+      "low_price": 27700.0,
+      "volume": 1952200,
+      "turnover_vnd": 54263.84,
+      "ret_1d_pct": 0.54
+    },
+    "EIB": {
+      "close_price": 13950.0,
+      "ref_price": 14150.0,
+      "open_price": 14050.0,
+      "high_price": 14150.0,
+      "low_price": 13800.0,
+      "volume": 1493000,
+      "turnover_vnd": 20866.835,
+      "ret_1d_pct": -1.41
+    },
+    "HDB": {
+      "close_price": 20650.0,
+      "ref_price": 20500.0,
+      "open_price": 20650.0,
+      "high_price": 21000.0,
+      "low_price": 20350.0,
+      "volume": 6994800,
+      "turnover_vnd": 144056.555,
+      "ret_1d_pct": 0.73
+    },
+    "KLB": {
+      "close_price": 29000.0,
+      "ref_price": 29350.0,
+      "open_price": 29400.0,
+      "high_price": 29650.0,
+      "low_price": 28850.0,
+      "volume": 2243200,
+      "turnover_vnd": 65932.63,
+      "ret_1d_pct": -1.19
+    },
+    "LPB": {
+      "close_price": 31650.0,
+      "ref_price": 31450.0,
+      "open_price": 31550.0,
+      "high_price": 31800.0,
+      "low_price": 31400.0,
+      "volume": 428200,
+      "turnover_vnd": 13526.66,
+      "ret_1d_pct": 0.64
+    },
+    "MBB": {
+      "close_price": 17100.0,
+      "ref_price": 17000.0,
+      "open_price": 17000.0,
+      "high_price": 17150.0,
+      "low_price": 16950.0,
+      "volume": 2113700,
+      "turnover_vnd": 36080.535,
+      "ret_1d_pct": 0.59
+    },
+    "MSB": {
+      "close_price": 15950.0,
+      "ref_price": 15900.0,
+      "open_price": 15850.0,
+      "high_price": 16000.0,
+      "low_price": 15800.0,
+      "volume": 3893300,
+      "turnover_vnd": 62057.73,
+      "ret_1d_pct": 0.31
+    },
+    "NAB": {
+      "close_price": 11600.0,
+      "ref_price": 11550.0,
+      "open_price": 11600.0,
+      "high_price": 11700.0,
+      "low_price": 11550.0,
+      "volume": 638500,
+      "turnover_vnd": 7405.465,
+      "ret_1d_pct": 0.43
+    },
+    "NVB": {
+      "close_price": 15250.0,
+      "ref_price": 15250.0,
+      "open_price": 15500.0,
+      "high_price": 15650.0,
+      "low_price": 15150.0,
+      "volume": 643100,
+      "turnover_vnd": 9889.38,
+      "ret_1d_pct": 0.0
+    },
+    "OCB": {
+      "close_price": 10100.0,
+      "ref_price": 10100.0,
+      "open_price": 10100.0,
+      "high_price": 10100.0,
+      "low_price": 10050.0,
+      "volume": 102800,
+      "turnover_vnd": 1037.615,
+      "ret_1d_pct": 0.0
+    },
+    "PGB": {
+      "close_price": 9100.0,
+      "ref_price": 9300.0,
+      "open_price": 9300.0,
+      "high_price": 9400.0,
+      "low_price": 9100.0,
+      "volume": 12600,
+      "turnover_vnd": 116.33,
+      "ret_1d_pct": -2.15
+    },
+    "SGB": {
+      "close_price": 15200.0,
+      "ref_price": 15000.0,
+      "open_price": 15000.0,
+      "high_price": 15200.0,
+      "low_price": 15000.0,
+      "volume": 8200,
+      "turnover_vnd": 123.16,
+      "ret_1d_pct": 1.33
+    },
+    "SHB": {
+      "close_price": 9250.0,
+      "ref_price": 9230.0,
+      "open_price": 9210.0,
+      "high_price": 9290.0,
+      "low_price": 9090.0,
+      "volume": 19998400,
+      "turnover_vnd": 183255.782,
+      "ret_1d_pct": 0.22
+    },
+    "SSB": {
+      "close_price": 14350.0,
+      "ref_price": 14350.0,
+      "open_price": 14350.0,
+      "high_price": 14350.0,
+      "low_price": 14200.0,
+      "volume": 453700,
+      "turnover_vnd": 6471.01,
+      "ret_1d_pct": 0.0
+    },
+    "STB": {
+      "close_price": 66400.0,
+      "ref_price": 65800.0,
+      "open_price": 66100.0,
+      "high_price": 66700.0,
+      "low_price": 66100.0,
+      "volume": 193900,
+      "turnover_vnd": 12871.44,
+      "ret_1d_pct": 0.91
+    },
+    "TCB": {
+      "close_price": 18700.0,
+      "ref_price": 18200.0,
+      "open_price": 18200.0,
+      "high_price": 18850.0,
+      "low_price": 18200.0,
+      "volume": 8206900,
+      "turnover_vnd": 152061.375,
+      "ret_1d_pct": 2.75
+    },
+    "TPB": {
+      "close_price": 11700.0,
+      "ref_price": 11700.0,
+      "open_price": 11600.0,
+      "high_price": 11700.0,
+      "low_price": 11600.0,
+      "volume": 532600,
+      "turnover_vnd": 6194.81,
+      "ret_1d_pct": 0.0
+    },
+    "VAB": {
+      "close_price": 9400.0,
+      "ref_price": 9560.0,
+      "open_price": 9570.0,
+      "high_price": 9790.0,
+      "low_price": 9380.0,
+      "volume": 690900,
+      "turnover_vnd": 6608.498,
+      "ret_1d_pct": -1.67
+    },
+    "VBB": {
+      "close_price": 13450.0,
+      "ref_price": 12600.0,
+      "open_price": 13450.0,
+      "high_price": 13450.0,
+      "low_price": 13450.0,
+      "volume": 221500,
+      "turnover_vnd": 2979.175,
+      "ret_1d_pct": 6.75
+    },
+    "VCB": {
+      "close_price": 45650.0,
+      "ref_price": 44350.0,
+      "open_price": 44350.0,
+      "high_price": 45750.0,
+      "low_price": 44350.0,
+      "volume": 3803900,
+      "turnover_vnd": 171796.215,
+      "ret_1d_pct": 2.93
+    },
+    "VIB": {
+      "close_price": 13500.0,
+      "ref_price": 13700.0,
+      "open_price": 13600.0,
+      "high_price": 13600.0,
+      "low_price": 13450.0,
+      "volume": 2440100,
+      "turnover_vnd": 32939.82,
+      "ret_1d_pct": -1.46
+    },
+    "VPB": {
+      "close_price": 18250.0,
+      "ref_price": 18150.0,
+      "open_price": 18050.0,
+      "high_price": 18250.0,
+      "low_price": 18050.0,
+      "volume": 1570500,
+      "turnover_vnd": 28526.96,
+      "ret_1d_pct": 0.55
+    }
+  }
 }
